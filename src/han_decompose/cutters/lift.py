@@ -24,7 +24,7 @@ from collections.abc import Iterator, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -41,7 +41,7 @@ from ..outline import Chain, Face
 from ..pieces import Drawing, Glyph
 from ..schema import Json
 from . import reading
-from .deal import GRID, Skipped
+from .deal import CLASS_FORMS, GRID, Skipped
 
 #: The font whose private use area draws the numbered components.
 PUA = "babelstone-han-pua@1.472"
@@ -57,7 +57,7 @@ MOST_PIECES = 10
 #: At most this many parts are lifted out of a host.
 MOST_PARTS = 4
 #: How many hosts are tried for each component: enough for a library of its places.
-MOST_HOSTS = 40
+MOST_HOSTS = 60
 #: What is left stands as the component when it matches the GlyphWiki glyph this well…
 REFERENCE = 0.35
 #: …or when another host leaves something this like it…
@@ -70,7 +70,7 @@ ENCLOSING = frozenset("⿴⿵⿶⿷⿸⿹⿺⿼⿽")
 #: The operators whose operands make a component's library of places.
 LEARNED = frozenset("⿰⿱⿸⿺⿵⿹⿶⿴⿷")
 #: The source of the descriptions a kind of component is found in.
-SOURCE_OF = {"entity": "chise", "numbered": "babelstone"}
+SOURCE_OF = {"entity": "chise", "numbered": "babelstone", "chain": "zi-tools"}
 #: The source a subtraction is recorded in.
 REGISTRY = "ids-input-components"
 
@@ -86,7 +86,9 @@ def encoded(text: str) -> bool:
 @dataclass
 class Recipe:
     """A host a component can be cut from: the glyph to read, the parts to lift away, and, where
-    the component is one of the operands of the description's root, the operator and its side."""
+    the component is one of the operands of the description's root, the operator and its side.
+    `place_op` and `place_side` record the component's immediate parent operator and side even when
+    nested, so the library records cuts in every position."""
 
     host: str
     parts: list[str]
@@ -96,12 +98,50 @@ class Recipe:
     #: The description the recipe was read from: the host's, or the component's subtraction.
     description: Description
     root: Node
+    place_op: str | None = None
+    place_side: int = 0
+
+
+def _parent_of(root: Node, text: str) -> tuple[str | None, int]:
+    """The immediate parent operator and child index of the leaf `text` inside `root`."""
+    for child_index, child in enumerate(root.children):
+        if child.leaf and child.text == text:
+            return root.operator, child_index
+        if not child.leaf:
+            found = _parent_of(child, text)
+            if found[0] is not None:
+                return found
+    return None, 0
+
+
+def _balanced(found: list[Recipe], limit: int) -> list[Recipe]:
+    """Select up to `limit` recipes round-robin across `(place_op, place_side)` buckets so every
+    position gets example hosts. Keeps original order when `len(found) <= limit`."""
+    if len(found) <= limit:
+        return found
+    buckets: dict[tuple[str | None, int], list[Recipe]] = {}
+    for recipe in found:
+        key = (recipe.place_op or recipe.op, recipe.place_side if recipe.place_op else recipe.side)
+        buckets.setdefault(key, []).append(recipe)
+    out: list[Recipe] = []
+    queues = list(buckets.values())
+    while len(out) < limit and queues:
+        next_queues = []
+        for q in queues:
+            if len(out) < limit and q:
+                out.append(q.pop(0))
+            if q:
+                next_queues.append(q)
+        queues = next_queues
+    return out
 
 
 def recipes(component: Json, table: Table) -> list[Recipe]:
     """The hosts of a component: first the subtraction the registry records (`㇯冐⺜`: 冐 without
     ⺜), then each character whose description holds the component once beside encoded parts only."""
-    text = component["text"]
+    text: str = component["text"]
+    raw_name: str = component.get("name") or text
+    is_chain = component.get("kind") == "chain"
     found: list[Recipe] = []
     seen: set[tuple[str, tuple[str, ...]]] = set()
 
@@ -127,10 +167,21 @@ def recipes(component: Json, table: Table) -> list[Recipe]:
         for description in table.of(host):
             if description.tags == "apparent":
                 continue
-            try:
-                root = description.tree()
-            except ValueError:
-                continue
+            desc = description
+            if is_chain:
+                if raw_name not in description.text:
+                    continue
+                replaced = without_notes(description.text).replace(raw_name, text)
+                desc = Description(description.source, description.subject, replaced, description.tags)
+                try:
+                    root = parse(replaced)
+                except ValueError:
+                    continue
+            else:
+                try:
+                    root = description.tree()
+                except ValueError:
+                    continue
             others = [leaf.text for leaf in leaves(root)]
             if others.count(text) != 1:
                 continue
@@ -141,10 +192,11 @@ def recipes(component: Json, table: Table) -> list[Recipe]:
             if text in operands:
                 side = operands.index(text)
                 siblings = [spelled(child) for index, child in enumerate(root.children) if index != side]
-                add(Recipe(host, others, root.operator, side, siblings, description, root))
+                add(Recipe(host, others, root.operator, side, siblings, desc, root, root.operator, side))
             else:
-                add(Recipe(host, others, None, 0, others, description, root))
-    return found[:MOST_HOSTS]
+                p_op, p_side = _parent_of(root, text)
+                add(Recipe(host, others, None, 0, others, desc, root, p_op, p_side))
+    return _balanced(found, MOST_HOSTS)
 
 
 def mask(shape: G.Path) -> Mask:
@@ -234,10 +286,11 @@ def drawn(drawings: Sequence[Drawing], char: str, first: Drawing | None = None) 
     return None
 
 
-def _masks(drawing: Drawing, glyph: Glyph) -> list[Mask]:
-    key = ("lift", glyph.selector)
+def _masks(drawing: Drawing, glyph: Glyph, grain: Literal["piece", "contour"] = "piece") -> list[Mask]:
+    key = ("lift" if grain == "piece" else "lift-contour", glyph.selector)
     if key not in drawing.kept:
-        drawing.kept[key] = [mask(piece) for piece in glyph.pieces]
+        shapes = glyph.pieces if grain == "piece" else glyph.paths
+        drawing.kept[key] = [mask(shape) for shape in shapes]
     found: list[Mask] = drawing.kept[key]
     return found
 
@@ -249,12 +302,12 @@ def _ink(masks: Sequence[Mask], indices: Any) -> Mask:
 
 @dataclass
 class Lift:
-    """What a host leaves once each part's pieces are lifted away."""
+    """What a host leaves once each part's pieces (or contours) are lifted away."""
 
     recipe: Recipe
     drawing: Drawing
     glyph: Glyph
-    #: The pieces left, and the pieces each part took, in the order the parts were lifted.
+    #: The units left, and the units each part took, in the order the parts were lifted.
     kept: list[int]
     taken: list[tuple[str, list[int], float]]
     match: float
@@ -266,54 +319,63 @@ class Lift:
     reference: float | None = None
     stands: bool = False
     extra: Json = field(default_factory=dict)
+    grain: Literal["piece", "contour"] = "piece"
 
     @property
     def single(self) -> bool:
         return self.match >= CLEAR_MATCH and self.margin >= CLEAR_MARGIN
 
 
-def lift(drawings: Sequence[Drawing], recipe: Recipe) -> Lift:
-    """One host read by a recipe, or Skipped with the reason nothing was lifted."""
-    host = drawn(drawings, recipe.host)
-    if host is None:
-        raise Skipped("no-face", "no font of the chain draws the host with ink")
-    drawing, glyph = host
-    if len(glyph.pieces) < 2:
-        raise Skipped("too-few-pieces", "the host is one piece")
-    if len(glyph.pieces) > MOST_PIECES:
-        raise Skipped("too-many-pieces", f"the host has {len(glyph.pieces)} pieces, more than {MOST_PIECES}")
-    if not glyph.tiles:
+def _lift_grain(
+    drawing: Drawing, glyph: Glyph, drawings: Sequence[Drawing], recipe: Recipe, grain: Literal["piece", "contour"]
+) -> Lift:
+    units = glyph.pieces if grain == "piece" else glyph.paths
+    label = "piece" if grain == "piece" else "contour"
+    if len(units) < 2:
+        raise Skipped("too-few-pieces", f"the host is one {label}")
+    if len(units) > MOST_PIECES:
+        raise Skipped("too-many-pieces", f"the host has {len(units)} {label}s, more than {MOST_PIECES}")
+    if grain == "piece" and not glyph.tiles:
         raise Skipped("does-not-tile", "the pieces do not add up to the glyph the font draws")
     alone = {part: drawn(drawings, part, drawing) for part in recipe.parts}
     missing = [part for part, found in alone.items() if found is None]
     if missing:
         raise Skipped("no-reference-glyph", f"no font of the chain draws {', '.join(missing)}")
-    masks = _masks(drawing, glyph)
+    masks = _masks(drawing, glyph, grain)
     references = {part: _ink(_masks(*found), range(len(found[1].pieces))) for part, found in alone.items() if found}
-    left = set(range(len(glyph.pieces)))
+    alt_prints: dict[str, list[G.Array | None]] = {}
+    for part in recipe.parts:
+        prints = [print_of(references[part])]
+        for member in CLASS_FORMS.get(part, ()):
+            if member != part and (alt := drawn(drawings, member, drawing)) is not None:
+                prints.append(print_of(_ink(_masks(*alt), range(len(alt[1].pieces)))))
+        alt_prints[part] = prints
+    left = set(range(len(units)))
     taken: list[tuple[str, list[int], float]] = []
     margins = []
     for part in sorted(recipe.parts, key=lambda part: -references[part].sum()):
-        reference = print_of(references[part])
+        ref_prints = alt_prints[part]
         scored = []
         for size in range(1, len(left)):
             for chosen in itertools.combinations(sorted(left), size):
                 ink, rest = _ink(masks, chosen), _ink(masks, left - set(chosen))
                 if ink.any() and rest.any():
-                    scored.append((like(print_of(ink), reference), chosen, placed(recipe, ink, rest)))
+                    cand = print_of(ink)
+                    score = max(like(cand, ref) for ref in ref_prints)
+                    scored.append((score, chosen, placed(recipe, ink, rest)))
         fits = [row for row in scored if row[2]]
         if not fits:
             raise Skipped(
-                "layout-mismatch", f"no group of pieces sits where {recipe.op or 'the description'} puts {part}"
+                "layout-mismatch", f"no group of {label}s sits where {recipe.op or 'the description'} puts {part}"
             )
         best, chosen, _ = max(fits, key=lambda row: row[0])
         # The margin is over every other group, wherever it sits: a host where position leaves one
         # candidate has not shown that the part stands out.
         second = max((row[0] for row in scored if row[1] != chosen), default=0.0)
         if best < MATCH:
-            raise Skipped("unlike-element", f"no group of pieces looks like {part} ({best:.2f})")
+            raise Skipped("unlike-element", f"no group of {label}s looks like {part} ({best:.2f})")
         if best - second < MARGIN:
-            raise Skipped("ambiguous", f"two groups of pieces look like {part} equally well")
+            raise Skipped("ambiguous", f"two groups of {label}s look like {part} equally well")
         left -= set(chosen)
         taken.append((part, list(chosen), best))
         margins.append(best - second)
@@ -326,7 +388,26 @@ def lift(drawings: Sequence[Drawing], recipe: Recipe) -> Lift:
         round(min(score for _, _, score in taken), 3),
         round(min(margins), 3),
         print_of(_ink(masks, left)),
+        grain=grain,
     )
+
+
+def lift(drawings: Sequence[Drawing], recipe: Recipe, grain: Literal["piece", "contour", "auto"] = "piece") -> Lift:
+    """One host read by a recipe, or Skipped with the reason nothing was lifted. With `grain="auto"`,
+    piece grain is tried first and contour-grain fonts (Source Han VF) fall back to individual
+    contours when pieces touch."""
+    host = drawn(drawings, recipe.host)
+    if host is None:
+        raise Skipped("no-face", "no font of the chain draws the host with ink")
+    drawing, glyph = host
+    if grain == "contour":
+        return _lift_grain(drawing, glyph, drawings, recipe, "contour")
+    try:
+        return _lift_grain(drawing, glyph, drawings, recipe, "piece")
+    except Skipped:
+        if grain == "auto" and pins.font(drawing.id).get("grain") == "contour" and 2 <= len(glyph.paths) <= MOST_PIECES:
+            return _lift_grain(drawing, glyph, drawings, recipe, "contour")
+        raise
 
 
 def settle(
@@ -359,10 +440,11 @@ def settle(
     form = best[1]
     library: dict[str, list[Lift]] = {}
     for other in sorted(lifts, key=lambda row: -row.match):
-        op = other.recipe.op
+        op = other.recipe.place_op or other.recipe.op
+        side = other.recipe.place_side if other.recipe.place_op else other.recipe.side
         if op not in LEARNED or (other is not form and like(other.print, form.print) < AGREE):
             continue
-        place = reading.place(op, other.recipe.side)
+        place = reading.place(op, side)
         if any(row.recipe.host == other.recipe.host for row in library.get(place, [])):
             continue
         library.setdefault(place, []).append(other)
@@ -401,19 +483,19 @@ def record(got: Lift, text: str, reference_glyph: str | None = None) -> Json:
         checks = {"single": {"value": got.match, "limit": CLEAR_MATCH, "pass": got.stands}}
     more: Json = {"evidence": evidence, "checks": checks, "calibrated": False}
     status = "accepted" if got.stands else "refused"
-    kept = glyph.contours_of(got.kept)
+    kept = sorted(got.kept) if got.grain == "contour" else glyph.contours_of(got.kept)
     if recipe.op == "㇯":
         # The description is the component's own: the host without its parts. Its root is the
         # component, and the parts are no part of it.
         cuts = [reading.cut(glyph, description, root, (), root, kept, status, "lift", **more)]
-        return one(
-            reading.reading(glyph, description, root, "lift", "piece", cuts, {"match": got.match, "margin": got.margin})
-        )
+        ev = {"match": got.match, "margin": got.margin}
+        return one(reading.reading(glyph, description, root, "lift", got.grain, cuts, ev))
     paths = {node.text: path for path, node in walk(root) if node.leaf}
     nodes = {path: node for path, node in walk(root)}
     held = {paths[text]: kept}
     if len(set(recipe.parts)) == len(recipe.parts):
-        held.update({paths[part]: glyph.contours_of(group) for part, group, _ in got.taken})
+        for part, group, _ in got.taken:
+            held[paths[part]] = sorted(group) if got.grain == "contour" else glyph.contours_of(group)
     cuts = []
     for path, indices in held.items():
         extra: Json = dict(more) if nodes[path].text == text else {}
@@ -425,7 +507,7 @@ def record(got: Lift, text: str, reference_glyph: str | None = None) -> Json:
         own = status if nodes[path].text == text else "accepted"
         cuts.append(reading.cut(glyph, description, root, path, nodes[path], indices, own, "lift", **extra))
     return one(
-        reading.reading(glyph, description, root, "lift", "piece", cuts, {"match": got.match, "margin": got.margin})
+        reading.reading(glyph, description, root, "lift", got.grain, cuts, {"match": got.match, "margin": got.margin})
     )
 
 
@@ -482,7 +564,11 @@ def _cut_of(row: Json, text: str) -> Json:
 
 
 def component(
-    row: Json, tables: dict[str, Table], drawings: Sequence[Drawing], references: dict[str, tuple[str, G.Array | None]]
+    row: Json,
+    tables: dict[str, Table],
+    drawings: Sequence[Drawing],
+    references: dict[str, tuple[str, G.Array | None]],
+    grain: Literal["piece", "contour", "auto"] = "piece",
 ) -> Outcome:
     """Every host of one component read in one chain, the form that stands and its library."""
     text = row["text"]
@@ -490,7 +576,7 @@ def component(
     lifts = []
     for recipe in recipes(row, tables[SOURCE_OF[row["kind"]]]):
         try:
-            lifts.append(lift(drawings, recipe))
+            lifts.append(lift(drawings, recipe, grain=grain))
         except Skipped as reason:
             attempt, font, glyph = skipped(recipe, drawings, reason)
             out.skipped.append((attempt, font))
@@ -522,18 +608,25 @@ def numbered(table: Table, pua: Drawing) -> dict[str, tuple[str, G.Array | None]
     return out
 
 
-def registry(cache: Path | None = None) -> tuple[list[Json], list[str]]:
+def registry(cache: Path | None = None, *, include_chains: bool = False) -> tuple[list[Json], list[str]]:
     """The components to lift: the entities and numbered components of the pinned ids-input
-    registry, each with its text as the token of its corpus identifier, and the texts that have
-    none: stroke chains, which the corpus does not name, and entities it does not hold."""
+    registry (and, when `include_chains` is set, zi.tools stroke chains keyed by their `&X-NNNNN;`
+    ledger identifier), each with its text as the token of its corpus identifier, and the texts
+    that have none."""
     paths = pins.source_paths(pins.source(REGISTRY), cache, fetch=False)
     rows: list[Json] = json.loads(gzip.decompress(paths["custom-components.json.gz"].read_bytes()))["components"]
     names = descriptions.corpus_names(cache)
     named, left = [], []
     for row in rows:
-        if row["kind"] not in (*SOURCE_OF, "chain"):
+        if row["kind"] not in SOURCE_OF:
             continue
-        found = token(row["text"], names) if row["kind"] != "chain" else None
+        if row["kind"] == "chain":
+            if include_chains and row.get("id"):
+                named.append({**row, "text": f"&{row['id']};", "name": row["text"]})
+            else:
+                left.append(row["text"])
+            continue
+        found = token(row["text"], names)
         if found is None:
             left.append(row["text"])
         else:
@@ -544,9 +637,16 @@ def registry(cache: Path | None = None) -> tuple[list[Json], list[str]]:
 _STATE: dict[str, Any] = {}
 
 
-def _open(designs: Sequence[str], cache: Path | None) -> None:
+def _open(
+    designs: Sequence[str],
+    cache: Path | None,
+    grain: Literal["piece", "contour", "auto"] = "piece",
+    include_chains: bool = False,
+) -> None:
     _STATE["drawings"] = [Drawing(face) for face in Chain.pinned(designs, cache).faces]
-    _STATE["tables"] = {source: descriptions.table(source, cache) for source in set(SOURCE_OF.values())}
+    sources = set(SOURCE_OF.values()) if include_chains else {"chise", "babelstone"}
+    _STATE["tables"] = {source: descriptions.table(source, cache) for source in sources}
+    _STATE["grain"] = grain
     paths = pins.source_paths(pins.source("glyphwiki"), cache, fetch=False)
     _STATE["references"] = glyphwiki(
         json.loads(gzip.decompress(paths["custom-outlines.json.gz"].read_bytes())), descriptions.corpus_names(cache)
@@ -555,16 +655,30 @@ def _open(designs: Sequence[str], cache: Path | None) -> None:
 
 
 def _work(rows: list[Json]) -> list[Outcome]:
-    return [component(row, _STATE["tables"], _STATE["drawings"], _STATE["references"]) for row in rows]
+    return [
+        component(row, _STATE["tables"], _STATE["drawings"], _STATE["references"], grain=_STATE["grain"])
+        for row in rows
+    ]
 
 
 def run(
-    designs: Sequence[str] = ("source-han-sans", "plangothic"), workers: int = 4, cache: Path | None = None
+    designs: Sequence[str] = ("source-han-sans", "plangothic"),
+    workers: int = 4,
+    cache: Path | None = None,
+    *,
+    grain: Literal["piece", "contour", "auto"] = "piece",
+    include_chains: bool = False,
 ) -> Iterator[Outcome]:
-    """Every entity and numbered component of the registry that the corpus names, lifted in the
-    fonts of pinned designs, on several processes, in the registry's order whatever their number."""
-    rows, _ = registry(cache)
+    """Every component of the registry that the corpus names (plus zi.tools stroke chains when
+    `include_chains` is set), lifted in the fonts of pinned designs, on several processes, in the
+    registry's order whatever their number."""
+    rows, _ = registry(cache, include_chains=include_chains)
     jobs = [rows[at : at + 20] for at in range(0, len(rows), 20)]
-    with ProcessPoolExecutor(workers, initializer=_open, initargs=(designs, cache)) as pool:
+    if workers <= 1:
+        _open(designs, cache, grain, include_chains)
+        for job in jobs:
+            yield from _work(job)
+        return
+    with ProcessPoolExecutor(workers, initializer=_open, initargs=(designs, cache, grain, include_chains)) as pool:
         for outcomes in pool.map(_work, jobs):
             yield from outcomes

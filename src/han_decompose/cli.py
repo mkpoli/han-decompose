@@ -163,6 +163,13 @@ def lift(
     ] = None,
     out: Annotated[Path | None, typer.Option(help="A folder to write the files into.")] = None,
     workers: Annotated[int, typer.Option(help="How many processes cut at once.")] = 4,
+    grain: Annotated[
+        Literal["piece", "contour", "auto"],
+        typer.Option(help="Unit grain: merged pieces, individual contours, or piece with contour fallback."),
+    ] = "auto",
+    include_chains: Annotated[
+        bool, typer.Option("--include-chains", help="Also lift zi.tools stroke chains keyed by their &X-NNNNN; id.")
+    ] = False,
     cache: Annotated[Path | None, typer.Option(help="The cache folder the pinned files are in.")] = None,
 ) -> None:
     """Lift every CHISE entity and numbered component of the component registry that the corpus
@@ -181,7 +188,7 @@ def lift(
     stand: dict[str, int] = {}
     hosts = readings = skipped = 0
     try:
-        for outcome in lifts.run(designs, workers, cache):
+        for outcome in lifts.run(designs, workers, cache, grain=grain, include_chains=include_chains):
             tried[outcome.kind] = tried.get(outcome.kind, 0) + 1
             for glyph, record in outcome.glyphs.items():
                 store.record(*I.split_glyph_id(glyph), record)
@@ -204,7 +211,7 @@ def lift(
         for reference in numbered.glyphs(descriptions.table("babelstone", cache), cache).values():
             if I.glyph_id(reference.font, reference.selector) in held:
                 store.glyph(reference)
-        left = lifts.registry(cache)[1]
+        left = lifts.registry(cache, include_chains=include_chains)[1]
     except BrokenProcessPool as error:
         typer.echo("A process could not start: run `han-decompose fetch` and check the cache.", err=True)
         raise typer.Exit(1) from error
