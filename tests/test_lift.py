@@ -44,6 +44,8 @@ def test_the_hosts_of_a_component_and_what_to_lift_from_each() -> None:
     ]
     assert found[0].description == descriptions.Description("ids-input-components", "&chise:X;", "㇯㇯媿鬼女")
     assert found[-1].siblings == ["言", "田"] and found[1].siblings == ["⺜"]
+    assert (found[-1].place_op, found[-1].place_side) == ("⿱", 1)
+    assert (found[-2].place_op, found[-2].place_side) == ("⿵", 0)
     assert lift.recipes({"text": "&chise:Z;", "kind": "entity", "usedIn": "亂"}, table()) == []
 
 
@@ -149,6 +151,10 @@ def test_a_chain_and_an_entity_the_corpus_lacks_are_left_out_with_their_reason()
     assert all(row["kind"] in ("entity", "numbered") and row["text"].startswith("&") for row in rows)
     assert left and all(text.startswith("#(") for text in left)
     assert sum(text.startswith("#(") for text in left) == 164
+    all_rows, all_left = lift.registry(include_chains=True)
+    chains = [row for row in all_rows if row["kind"] == "chain"]
+    assert len(chains) == 164 and all(row["text"].startswith("&X-") for row in chains)
+    assert not all_left
 
 
 def test_a_host_that_gives_nothing_is_filed_with_the_glyph_that_was_read() -> None:
