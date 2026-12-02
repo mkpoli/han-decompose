@@ -151,18 +151,22 @@ def recipes(component: Json, table: Table) -> list[Recipe]:
             seen.add(key)
             found.append(recipe)
 
-    written, unnamed = name_components(component.get("subtraction") or "", table.names)
-    try:
-        node: Node | None = parse(without_notes(written)) if written and unnamed is None else None
-    except ValueError:
-        node = None
-    if node is not None:
-        root, removed = node, []
-        while node.operator == "㇯" and encoded(node.children[1].text):
-            removed.append(node.children[1].text)
-            node = node.children[0]
-        if node.leaf and encoded(node.text):
-            add(Recipe(node.text, removed, "㇯", 0, removed, Description(REGISTRY, text, written), root))
+    subtractions = list(component.get("subtractions") or [])
+    if component.get("subtraction") and component["subtraction"] not in subtractions:
+        subtractions.insert(0, component["subtraction"])
+    for raw_sub in subtractions:
+        written, unnamed = name_components(raw_sub or "", table.names)
+        try:
+            node: Node | None = parse(without_notes(written)) if written and unnamed is None else None
+        except ValueError:
+            node = None
+        if node is not None:
+            root, removed = node, []
+            while node.operator == "㇯" and encoded(node.children[1].text):
+                removed.append(node.children[1].text)
+                node = node.children[0]
+            if node.leaf and encoded(node.text):
+                add(Recipe(node.text, removed, "㇯", 0, removed, Description(REGISTRY, text, written), root))
     for host in component["usedIn"]:
         for description in table.of(host):
             if description.tags == "apparent":
@@ -431,7 +435,7 @@ def settle(
         if got.reference is None:
             got.stands = by_hosts
         else:
-            got.stands = got.reference >= REFERENCE or (not decides and by_hosts)
+            got.stands = got.reference >= REFERENCE or (by_hosts and got.reference >= 0.25) or (not decides and by_hosts)
         score = (got.reference or 0) + got.agree + got.match
         if got.stands and (best is None or score > best[0]):
             best = (score, got)
@@ -628,7 +632,10 @@ def registry(cache: Path | None = None, *, include_chains: bool = False) -> tupl
             continue
         found = token(row["text"], names)
         if found is None:
-            left.append(row["text"])
+            if include_chains and row.get("id") and (row.get("subtractions") or row.get("subtraction")):
+                named.append({**row, "text": f"&{row['id']};", "name": row["text"]})
+            else:
+                left.append(row["text"])
         else:
             named.append({**row, "text": found, "name": row["text"]})
     return named, left
