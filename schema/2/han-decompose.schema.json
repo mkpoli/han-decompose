@@ -61,6 +61,9 @@
         },
         {
           "pattern": "^aj1:(0|[1-9][0-9]*)$"
+        },
+        {
+          "pattern": "^seal:[A-Za-z0-9._-]+$"
         }
       ]
     },
@@ -231,6 +234,7 @@
             "serif",
             "kaisho",
             "fangsong",
+            "seal",
             "other"
           ]
         },
@@ -238,10 +242,11 @@
           "$ref": "#/$defs/designId"
         },
         "grain": {
-          "description": "contour where the cutters assign single contours, piece where they assign pieces.",
+          "description": "contour where the cutters assign single contours, piece where they assign pieces, stroke where they assign centerline strokes.",
           "enum": [
             "contour",
-            "piece"
+            "piece",
+            "stroke"
           ]
         },
         "renderer": {
@@ -299,6 +304,7 @@
             "serif",
             "kaisho",
             "fangsong",
+            "seal",
             "other"
           ]
         },
@@ -841,7 +847,8 @@
             "source",
             "machine",
             "reviewed",
-            "hand"
+            "hand",
+            "editorial"
           ]
         },
         "status": {
@@ -870,7 +877,8 @@
             "kage",
             "axis",
             "kanjivg",
-            "hand"
+            "hand",
+            "template"
           ]
         },
         "tool": {
@@ -886,7 +894,8 @@
         "grain": {
           "enum": [
             "piece",
-            "contour"
+            "contour",
+            "stroke"
           ]
         }
       }
@@ -1464,7 +1473,8 @@
             "ledger",
             "numbered",
             "entity",
-            "adobe-japan1"
+            "adobe-japan1",
+            "seal"
           ]
         },
         "text": {
@@ -1474,7 +1484,8 @@
           "enum": [
             "",
             "glyph-of",
-            "equivalent"
+            "equivalent",
+            "corresponds"
           ]
         },
         "target": {
@@ -1494,7 +1505,8 @@
           "enum": [
             "",
             "source",
-            "derived"
+            "derived",
+            "editorial"
           ]
         }
       },

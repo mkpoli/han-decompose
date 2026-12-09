@@ -19,6 +19,8 @@ from .outline import Chain, Face
 from .pieces import Drawing
 from .release import Release, pack
 from .schema import Json
+from .sealie import cluster as sealie_cluster
+from .sealie import cutter as sealie_cutter
 from .store import Store
 
 #: The designs glyphs are read in when none is named: Source Han Sans, then Plangothic where it lacks one.
@@ -433,3 +435,91 @@ def import_numbered(
         raise typer.Exit(1) from error
     typer.echo(f"forms imported\t{found}\tof {total} cut from a host")
     typer.echo(f"files\t{len(store.write(out))}\t{out}")
+
+
+sealie_app = typer.Typer(no_args_is_help=True, help="Sealie Small Seal centerline extraction, export, and clustering.")
+app.add_typer(sealie_app, name="sealie")
+
+
+@sealie_app.command("build")
+def sealie_build(
+    sealie_repo: Annotated[Path, typer.Option(help="Path to the Sealie repository checkout.")],
+    seal_sources: Annotated[Path, typer.Option(help="Path to UCD SealSources.txt.")],
+    ids_table: Annotated[Path, typer.Option(help="Path to han-ids.tsv or BabelStone IDS.TXT.")],
+    db: Annotated[Path, typer.Option(help="Output SQLite database path.")],
+    export_dir: Annotated[Path | None, typer.Option(help="Optional Schema 2.0 export directory.")] = None,
+    git_ref: Annotated[str | None, typer.Option(help="Git ref in Sealie repo (default: working tree).")] = None,
+    font_id: Annotated[str, typer.Option(help="Schema 2.0 font identifier.")] = "sealie@1.4.0",
+) -> None:
+    """Extract recursive stroke-grain Sealie cuts into SQLite and optional Schema 2.0 shards."""
+    glyph_strokes = sealie_cutter.load_sealie_svgs(sealie_repo, git_ref=git_ref)
+    templates = sealie_cutter.load_sealie_templates(sealie_repo, git_ref=git_ref)
+    modern, _ = sealie_cutter.load_seal_sources(seal_sources)
+    ids_map = sealie_cutter.load_ids_table(ids_table)
+    cuts = sealie_cutter.extract_sealie_cuts(glyph_strokes, modern, ids_map, templates_by_cp=templates)
+    sealie_cutter.build_sqlite(cuts, db)
+    editorial = sum(1 for c in cuts if c.tier == "editorial")
+    typer.echo(f"glyphs\t{len(glyph_strokes)}")
+    typer.echo(f"cuts\t{len(cuts)}\teditorial={editorial}\tderived={len(cuts) - editorial}")
+    typer.echo(f"sqlite\t{db}")
+    if export_dir is not None:
+        stats = sealie_cutter.export_han_decompose(export_dir, glyph_strokes, cuts, modern, font_id=font_id)
+        typer.echo(
+            f"exported\t{export_dir}\toutlines={stats['outline_shards']}\tcuts={stats['cut_shards']}\t"
+            f"readings={stats['readings']}\tcorresponds={stats['corresponds_rows']}"
+        )
+
+
+@sealie_app.command("find")
+def sealie_find(
+    part: Annotated[str, typer.Argument(help="Component character to search.")],
+    db: Annotated[Path, typer.Option(help="Path to sealie_parts.sqlite.")],
+    aspect: Annotated[float | None, typer.Option(help="Target width/height aspect ratio.")] = None,
+    parent: Annotated[str | None, typer.Option(help="Filter by parent character.")] = None,
+    slot: Annotated[str | None, typer.Option(help="Filter by slot path (e.g. L, R, B).")] = None,
+    tier: Annotated[str | None, typer.Option(help="Filter by provenance tier (editorial, derived).")] = None,
+    top: Annotated[int, typer.Option(help="Maximum rows to print.")] = 20,
+) -> None:
+    """Query best-fitting Sealie component cuts from SQLite."""
+    rows = sealie_cutter.find_parts(db, part, aspect=aspect, parent=parent, slot=slot, tier=tier, top=top)
+    for r in rows:
+        typer.echo(
+            f"U+{r['cp']}\t{r['modern']}\t{r['seal_component']}\t{r['slot']}\t"
+            f"{r['w']}x{r['h']} (ar={r['aspect']})\tsim={r['proto_sim']}\t{r['tier']}\t{r['strokes_json']}"
+        )
+
+
+@sealie_app.command("cluster")
+def sealie_cluster_cmd(
+    part: Annotated[str, typer.Argument(help="Component character to cluster.")],
+    db: Annotated[Path, typer.Option(help="Path to sealie_parts.sqlite.")],
+    sealie_repo: Annotated[Path, typer.Option(help="Path to the Sealie repository checkout.")],
+    max_dist: Annotated[float, typer.Option(help="Average-linkage cosine distance threshold.")] = 0.42,
+    git_ref: Annotated[str | None, typer.Option(help="Git ref in Sealie repo (default: working tree).")] = None,
+) -> None:
+    """Cluster extracted Sealie component cuts by 512-dim HOG shape and stroke topology."""
+    import json
+    import sqlite3
+
+    canon_part = sealie_cutter.CANON.get(part, part)
+    con = sqlite3.connect(db)
+    con.row_factory = sqlite3.Row
+    rows = [dict(r) for r in con.execute("SELECT * FROM cuts WHERE part = ?", (canon_part,)).fetchall()]
+    con.close()
+    if not rows:
+        typer.echo(f"No cuts found for {canon_part}.", err=True)
+        raise typer.Exit(1)
+    svg_map = sealie_cutter.load_sealie_svgs(sealie_repo, git_ref=git_ref)
+    items = [(str(r["cp"]), [int(i) for i in json.loads(r["strokes_json"])]) for r in rows]
+    res = sealie_cluster.analyze_part_clusters(canon_part, items, svg_map, max_dist=max_dist)
+    typer.echo(
+        f"part={res.part}\ttotal={res.total}\tclusters={len(res.clusters)}\t"
+        f"dominant_topo={res.dominant_topology} ({res.dominant_topology_count}/{res.total})"
+    )
+    for cl in res.clusters[:15]:
+        med = rows[cl.medoid_index]
+        sample = ", ".join(f"U+{rows[i]['cp']}({rows[i]['modern']})" for i in cl.member_indices[:5])
+        typer.echo(
+            f"C{cl.rank:02d}\t{cl.tag}\tn={cl.size}\tcoh={cl.cohesion}\t"
+            f"medoid=U+{med['cp']}({med['modern']})\t{sample}"
+        )
