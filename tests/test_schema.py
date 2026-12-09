@@ -273,7 +273,7 @@ def test_registry_files() -> None:
     assert problems("fonts", {**fonts, "fonts": [{**font, "sha256": "5da3"}]})
     validate("fonts", {**fonts, "designs": [{**design, "chain": [], "members": []}]})
     assert problems("fonts", {**fonts, "designs": [{**design, "chain": ["plangothic-p2@2.9.5795"] * 2}]})
-    assert problems("fonts", {**fonts, "fonts": [{**font, "grain": "stroke"}]})
+    assert problems("fonts", {**fonts, "fonts": [{**font, "grain": "pixel"}]})
     assert problems("fonts", {"format": "han-decompose/fonts@2.0", "fonts": [font], "chains": {}})
     source = {
         "id": "babelstone",

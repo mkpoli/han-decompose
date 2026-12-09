@@ -48,6 +48,7 @@ _COMPONENT = {
     "chise": re.compile(r"[^&;\s:]+"),
     "ucv": re.compile(r"[0-9a-f]+\.[1-9][0-9]*"),
     "aj1": re.compile(_NUMBER),
+    "seal": re.compile(r"[A-Za-z0-9._-]+"),
 }
 
 
@@ -179,7 +180,7 @@ def component_of(text: str) -> str:
         return component("ids", text)
     if match := re.fullmatch(r"&(X-[0-9]{5});", text):
         return component("x", match[1])
-    if match := re.fullmatch(r"&(bsp|chise):([^&;\s]+);", text):
+    if match := re.fullmatch(r"&(bsp|chise|seal):([^&;\s]+);", text):
         return component(match[1], match[2])
     if match := re.fullmatch(rf"&({_IDC}.+);", text):
         return component("ids", match[1])
@@ -194,7 +195,7 @@ def written(reference: str) -> str | None:
     kind, value = split_component(reference)
     if kind == "u":
         return "".join(chr(int(point, 16)) for point in value.split("."))
-    if kind in ("x", "bsp", "chise"):
+    if kind in ("x", "bsp", "chise", "seal"):
         return f"&{value};" if kind == "x" else f"&{kind}:{value};"
     if kind == "ids":
         return f"&{value};"

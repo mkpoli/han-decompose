@@ -43,6 +43,7 @@ COMPONENT_KINDS = {
     "bsp": "numbered",
     "chise": "entity",
     "aj1": "adobe-japan1",
+    "seal": "seal",
 }
 
 

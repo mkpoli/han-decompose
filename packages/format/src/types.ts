@@ -28,9 +28,9 @@ export interface OutlineFile {
 
 export type CutStatus = "accepted" | "refused" | "reviewed-right" | "reviewed-wrong";
 export type Tier = "source" | "machine" | "reviewed";
-export type Division = "source" | "machine" | "reviewed" | "hand";
-export type Style = "sans" | "serif" | "kaisho" | "fangsong" | "other";
-export type Grain = "piece" | "contour";
+export type Division = "source" | "machine" | "reviewed" | "hand" | "editorial";
+export type Style = "sans" | "serif" | "kaisho" | "fangsong" | "seal" | "other";
+export type Grain = "piece" | "contour" | "stroke";
 
 /** One layer of a cut identifier: `<structure h8>-<method>:<path>`. */
 export type Step = string;
@@ -106,7 +106,7 @@ export interface Cut {
 }
 
 export interface ReadingMethod {
-  name: "deal" | "lift" | "kage" | "axis" | "kanjivg" | "hand";
+  name: "deal" | "lift" | "kage" | "axis" | "kanjivg" | "hand" | "template";
   tool: string;
   version?: string;
   commit?: string;
@@ -254,12 +254,12 @@ export interface VerdictRow {
 /** One row of `components.tsv`. */
 export interface ComponentRow {
   component: string;
-  kind: "character" | "subtree" | "ledger" | "numbered" | "entity" | "adobe-japan1";
+  kind: "character" | "subtree" | "ledger" | "numbered" | "entity" | "adobe-japan1" | "seal";
   text: string;
-  relation: "" | "glyph-of" | "equivalent";
+  relation: "" | "glyph-of" | "equivalent" | "corresponds";
   target: string;
   basis: string;
-  tier: "" | "source" | "derived";
+  tier: "" | "source" | "derived" | "editorial";
 }
 
 /** One row of `classes.tsv`. */
