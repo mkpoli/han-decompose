@@ -459,8 +459,10 @@ def sealie_build(
     cuts = sealie_cutter.extract_sealie_cuts(glyph_strokes, modern, ids_map, templates_by_cp=templates)
     sealie_cutter.build_sqlite(cuts, db)
     editorial = sum(1 for c in cuts if c.tier == "editorial")
+    reviewed = sum(1 for c in cuts if c.tier == "reviewed")
+    derived = len(cuts) - editorial - reviewed
     typer.echo(f"glyphs\t{len(glyph_strokes)}")
-    typer.echo(f"cuts\t{len(cuts)}\teditorial={editorial}\tderived={len(cuts) - editorial}")
+    typer.echo(f"cuts\t{len(cuts)}\teditorial={editorial}\treviewed={reviewed}\tderived={derived}")
     typer.echo(f"sqlite\t{db}")
     if export_dir is not None:
         stats = sealie_cutter.export_han_decompose(export_dir, glyph_strokes, cuts, modern, font_id=font_id)
@@ -477,7 +479,7 @@ def sealie_find(
     aspect: Annotated[float | None, typer.Option(help="Target width/height aspect ratio.")] = None,
     parent: Annotated[str | None, typer.Option(help="Filter by parent character.")] = None,
     slot: Annotated[str | None, typer.Option(help="Filter by slot path (e.g. L, R, B).")] = None,
-    tier: Annotated[str | None, typer.Option(help="Filter by provenance tier (editorial, derived).")] = None,
+    tier: Annotated[str | None, typer.Option(help="Filter by provenance tier (editorial, reviewed, derived).")] = None,
     top: Annotated[int, typer.Option(help="Maximum rows to print.")] = 20,
 ) -> None:
     """Query best-fitting Sealie component cuts from SQLite."""

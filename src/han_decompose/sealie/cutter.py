@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import collections
+import hashlib
 import io
 import json
-import re
 import sqlite3
 import subprocess
 import tarfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import combinations_with_replacement
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ from numpy.typing import NDArray
 
 from .. import __version__, tsv
 from .. import identifiers as I
-from ..ids import ARITY, place
+from ..ids import ARITY, place, tokens
 from ..schema import Json, validate
 from .centerline import (
     SEALIE_UPEM,
@@ -59,8 +60,8 @@ CANON: dict[str, str] = {
     "⺇": "几", "𠘨": "几", "⺜": "冃",
 }
 
-_IDS_TOKEN_RE = re.compile(r"\{\d+\}|.")
 _RASTER_SIZE = 48
+_REVIEW_FILE = Path(__file__).with_name("pu_review.json")
 
 
 def raster_vec(strokes: Sequence[FloatArray], indices: Sequence[int]) -> NDArray[np.float32]:
@@ -122,7 +123,10 @@ IdsNode = str | tuple[str, list["IdsNode"]]
 
 def parse_ids_expr(expr: str) -> IdsNode | None:
     """Parse a single IDS expression string into nested `(operator, children)` tuples."""
-    toks = _IDS_TOKEN_RE.findall(expr)
+    try:
+        toks = tokens(expr)
+    except ValueError:
+        return None
     if not toks:
         return None
 
@@ -150,6 +154,72 @@ def _node_label(node: IdsNode, canonical: bool = True) -> str:
         return CANON.get(node, node) if canonical else node
     op, kids = node
     return op + "".join(_node_label(k, canonical=canonical) for k in kids)
+
+
+def _first_tree(ch: str, ids_map: Mapping[str, Sequence[str]]) -> tuple[str | None, IdsNode | None]:
+    for expr in ids_map.get(ch, ()):
+        parsed = parse_ids_expr(expr)
+        if isinstance(parsed, tuple):
+            return expr, parsed
+    return None, None
+
+
+def review_ids_spine(modern: str, path: Sequence[int], ids_map: Mapping[str, Sequence[str]]) -> list[str]:
+    """Return the exact IDS at each split leading to a reviewed 攴 occurrence."""
+    node: IdsNode = modern
+    spine: list[str] = []
+    for index in path:
+        if isinstance(node, str):
+            _, expanded = _first_tree(node, ids_map)
+            if expanded is None:
+                return []
+            node = expanded
+        if isinstance(node, str) or not 0 <= index < len(node[1]):
+            return []
+        spine.append(_node_label(node, canonical=False))
+        node = node[1][index]
+    return spine if _node_label(node) == "攴" else []
+
+
+def review_geometry(strokes: Sequence[FloatArray]) -> str:
+    """Fingerprint the ordered, parsed centerlines to which review indices refer."""
+    digest = hashlib.sha256()
+    for points in strokes:
+        digest.update(len(points).to_bytes(4, "little"))
+        digest.update(points.astype("<f4", copy=False).tobytes())
+    return digest.hexdigest()
+
+
+@dataclass(frozen=True)
+class _ReviewedPath:
+    path: tuple[int, ...]
+    spine: tuple[str, ...]
+    strokes: tuple[int, ...] | None
+
+
+def _reviewed_paths(
+    glyph_strokes: Mapping[str, Sequence[FloatArray]],
+    modern_by_cp: Mapping[str, str],
+    ids_map: Mapping[str, Sequence[str]],
+) -> dict[str, _ReviewedPath]:
+    records = json.loads(_REVIEW_FILE.read_text(encoding="utf-8"))
+    reviews: dict[str, _ReviewedPath] = {}
+    for cp, record in records.items():
+        if cp not in glyph_strokes:
+            continue
+        path = tuple(int(i) for i in record["path"].split("."))
+        spine = tuple(review_ids_spine(modern_by_cp.get(cp, ""), path, ids_map))
+        strokes = glyph_strokes[cp]
+        if not spine or list(spine) != record["ids"] or review_geometry(strokes) != record["geometry"]:
+            continue
+        indices = record["strokes"]
+        if indices is not None:
+            if not indices or indices != sorted(set(indices)) or indices[0] < 0 or indices[-1] >= len(strokes):
+                raise ValueError(f"Invalid reviewed stroke indices for U+{cp}")
+            reviews[cp] = _ReviewedPath(path, spine, tuple(indices))
+        else:
+            reviews[cp] = _ReviewedPath(path, spine, None)
+    return reviews
 
 
 def _candidate_cuts_axis(
@@ -220,6 +290,18 @@ def _candidate_cuts_3(
     return out
 
 
+def _outer_score(box: tuple[float, float, float, float], op: str) -> float:
+    x0, y0, x1, y1 = box
+    span = (x1 - x0) + (y1 - y0)
+    if op == "⿸":
+        return -x0 + y1 + 0.3 * span
+    if op == "⿹":
+        return x1 + y1 + 0.3 * span
+    if op == "⿺":
+        return -x0 - y0 + 0.3 * span
+    return span
+
+
 def _candidate_cuts_surround(
     strokes: Sequence[FloatArray],
     indices: Sequence[int],
@@ -228,19 +310,7 @@ def _candidate_cuts_surround(
     pcs = connected_pieces(strokes, indices)
     if len(pcs) < 2:
         return []
-    scores: list[float] = []
-    for c in pcs:
-        x0, y0, x1, y1 = stroke_bbox(strokes, c)
-        span = (x1 - x0) + (y1 - y0)
-        if op == "⿸":
-            sc = -x0 + y1 + 0.3 * span
-        elif op == "⿹":
-            sc = x1 + y1 + 0.3 * span
-        elif op == "⿺":
-            sc = -x0 - y0 + 0.3 * span
-        else:
-            sc = span
-        scores.append(sc)
+    scores = [_outer_score(stroke_bbox(strokes, c), op) for c in pcs]
     order = np.argsort(scores)[::-1]
     out: list[tuple[list[int], list[int], float]] = []
     for k in range(1, min(len(order), 4)):
@@ -254,12 +324,55 @@ def _candidate_cuts_surround(
     return out
 
 
+def _constrained_partitions(
+    strokes: Sequence[FloatArray],
+    indices: Sequence[int],
+    op: str,
+    child: int,
+    mask: frozenset[int],
+    extra: int,
+    terminal: bool,
+) -> list[tuple[list[list[int]], float]]:
+    """Reserve the reviewed mask in its IDS branch and partition the remaining strokes in layout order."""
+    if not mask.issubset(indices):
+        return []
+    others = [i for i in indices if i not in mask]
+    arity = ARITY[op]
+    boxes = {i: stroke_bbox(strokes, [i]) for i in indices}
+    axis = 1 if op in ("⿱", "⿳") else 0
+    axial = op in ("⿰", "⿲", "⿱", "⿳")
+    if axial:
+        others.sort(key=lambda i: boxes[i][axis] + boxes[i][axis + 2], reverse=axis == 1)
+    else:
+        others.sort(key=lambda i: _outer_score(boxes[i], op), reverse=True)
+    candidates = []
+    for bounds in combinations_with_replacement(range(len(others) + 1), arity - 1):
+        edges = (0, *bounds, len(others))
+        groups = [others[edges[k]:edges[k + 1]] for k in range(arity)]
+        if (terminal and groups[child]) or len(groups[child]) < extra:
+            continue
+        groups[child].extend(mask)
+        if not all(groups):
+            continue
+        gap = 0.0
+        if axial:
+            spatial_order = groups[::-1] if axis == 1 else groups
+            gap = min(
+                min(boxes[i][axis] for i in after) - max(boxes[i][axis + 2] for i in before)
+                for before, after in zip(spatial_order, spatial_order[1:], strict=False)
+            )
+        candidates.append(([sorted(g) for g in groups], gap))
+    return candidates
+
+
 def _pick_best_split(
     strokes: Sequence[FloatArray],
     indices: Sequence[int],
     op: str,
     kids: Sequence[IdsNode],
     protos: Mapping[str, NDArray[np.float32]],
+    review: _ReviewedPath | None = None,
+    level: int = 0,
 ) -> tuple[list[list[int]], float, list[float]] | None:
     kid_labels = [_node_label(k) for k in kids]
     cands: list[tuple[list[list[int]], float]] = []
@@ -273,8 +386,22 @@ def _pick_best_split(
         cands = [([a, b, c], g) for a, b, c, g in _candidate_cuts_3(strokes, indices, axis=1, reverse=True)]
     elif op in ("⿸", "⿹", "⿺", "⿵", "⿴", "⿶", "⿷"):
         cands = [([a, b], g) for a, b, g in _candidate_cuts_surround(strokes, indices, op)]
-    else:
-        return None
+    if review is not None and review.strokes is not None:
+        # Keep ordinary ink pieces wherever they admit the reviewed boundary.
+        mask = frozenset(review.strokes)
+        child = review.path[level]
+        terminal = level + 1 == len(review.path)
+        # Each deeper split needs at least one stroke per sibling of the reviewed branch.
+        extra = sum(ARITY[expr[0]] - 1 for expr in review.spine[level + 1:])
+        if terminal:
+            cands = [(groups, gap) for groups, gap in cands if set(groups[child]) == mask]
+        else:
+            cands = [
+                (groups, gap) for groups, gap in cands
+                if mask.issubset(groups[child]) and len(groups[child]) >= len(mask) + extra
+            ]
+        if not cands:
+            cands = _constrained_partitions(strokes, indices, op, child, mask, extra, terminal)
     if not cands:
         return None
 
@@ -322,7 +449,7 @@ class SealieCut:
     cut_gap: float
     proto_sim: float
     template_id: str | None
-    tier: str  # "editorial" (Sealie shared template) or "derived" (recursive cut)
+    tier: str  # "editorial" shared template, "reviewed" stroke mask, or "derived" recursive cut
 
 
 def load_sealie_svgs(sealie_repo: Path, git_ref: str | None = None) -> dict[str, list[FloatArray]]:
@@ -414,23 +541,20 @@ def extract_sealie_cuts(
         k: (v / (float(np.linalg.norm(v)) + 1e-9)).astype(np.float32) for k, v in proto_sums.items()
     }
 
-    def get_tree(ch: str) -> tuple[str | None, IdsNode | None]:
-        for expr in ids_map.get(ch, ()):
-            parsed = parse_ids_expr(expr)
-            if isinstance(parsed, tuple):
-                return expr, parsed
-        return None, None
+    reviews = _reviewed_paths(glyph_strokes, modern_by_cp, ids_map)
 
-    def run_pass(current_protos: Mapping[str, NDArray[np.float32]]) -> list[SealieCut]:
+    def run_pass(current_protos: Mapping[str, NDArray[np.float32]], apply_reviews: bool) -> list[SealieCut]:
         cuts: list[SealieCut] = []
         for cp in sorted(glyph_strokes):
             st = glyph_strokes[cp]
             ch = modern_by_cp.get(cp, "")
             if not ch or not st:
                 continue
-            expr, root_tree = get_tree(ch)
+            expr, root_tree = _first_tree(ch, ids_map)
             if expr is None or not isinstance(root_tree, tuple):
                 continue
+
+            glyph_review = reviews.get(cp) if apply_reviews else None
 
             def recurse(
                 node: IdsNode,
@@ -443,12 +567,19 @@ def extract_sealie_cuts(
                 _cp: str = cp,
                 _ch: str = ch,
                 _expr: str = expr,
+                _review: _ReviewedPath | None = glyph_review,
                 _st: Sequence[FloatArray] = st,
             ) -> None:
                 if depth > max_depth or not isinstance(node, tuple) or len(indices) < 2:
                     return
                 op, kids = node
-                res = _pick_best_split(_st, indices, op, kids, current_protos)
+                constraint = None
+                if (
+                    _review is not None and _review.strokes is not None
+                    and depth <= len(_review.path) and _review.path[:depth - 1] == path_parts
+                ):
+                    constraint = _review
+                res = _pick_best_split(_st, indices, op, kids, current_protos, constraint, depth - 1)
                 if res is None:
                     return
                 groups, gap, sims = res
@@ -459,6 +590,8 @@ def extract_sealie_cuts(
                     part = _node_label(kid, canonical=True)
                     raw_part = _node_label(kid, canonical=False)
                     new_path = (*path_parts, ci)
+                    if _review is not None and _review.strokes is None and _review.path == new_path:
+                        continue
                     new_slot = (*slot_parts, s_labels[ci] if ci < len(s_labels) else str(ci))
                     bbox = stroke_bbox(_st, g_idx)
 
@@ -468,6 +601,9 @@ def extract_sealie_cuts(
                             tmpl_id = tid
                             break
 
+                    tier = "editorial" if tmpl_id is not None else "derived"
+                    if constraint is not None and constraint.path == new_path and tmpl_id is None:
+                        tier = "reviewed"
                     cuts.append(
                         SealieCut(
                             cp=_cp,
@@ -487,7 +623,7 @@ def extract_sealie_cuts(
                             cut_gap=round(gap, 2),
                             proto_sim=round(sim, 4),
                             template_id=tmpl_id,
-                            tier="editorial" if tmpl_id is not None else "derived",
+                            tier=tier,
                         )
                     )
 
@@ -495,15 +631,15 @@ def extract_sealie_cuts(
                         if isinstance(kid, tuple):
                             recurse(kid, g_idx, new_path, new_slot, (*ancestors, part), depth + 1)
                         elif isinstance(kid, str):
-                            _, sub_tree = get_tree(kid)
+                            _, sub_tree = _first_tree(kid, ids_map)
                             if isinstance(sub_tree, tuple):
                                 recurse(sub_tree, g_idx, new_path, new_slot, (*ancestors, part), depth + 1)
 
             recurse(root_tree, list(range(len(st))), (), (), (ch,), 1)
         return cuts
 
-    cuts = run_pass(protos)
-    for _ in range(refinement_passes):
+    cuts = run_pass(protos, apply_reviews=refinement_passes <= 0)
+    for pass_index in range(refinement_passes):
         ref_sums: dict[str, NDArray[np.float64]] = collections.defaultdict(
             lambda: np.zeros(_RASTER_SIZE * _RASTER_SIZE, dtype=np.float64)
         )
@@ -516,7 +652,7 @@ def extract_sealie_cuts(
             norm = float(np.linalg.norm(v))
             if norm > 1e-6:
                 refined[k] = (v / norm).astype(np.float32)
-        cuts = run_pass(refined)
+        cuts = run_pass(refined, apply_reviews=pass_index + 1 == refinement_passes)
     return cuts
 
 
@@ -734,8 +870,8 @@ def export_han_decompose(
                 "box": cut_box,
                 "gap": round(c.cut_gap * TARGET_EM / float(SEALIE_UPEM), 2),
                 "evidence": {"fit": round(c.proto_sim, 4)},
-                "division": "editorial" if c.tier == "editorial" else "machine",
-                "status": "accepted",
+                "division": "machine" if c.tier == "derived" else c.tier,
+                "status": "reviewed-right" if c.tier == "reviewed" else "accepted",
             }
             if c.seal_component != cls_ref:
                 cut_rec["style"] = {
@@ -865,7 +1001,7 @@ def export_han_decompose(
             "relation": "corresponds",
             "target": han_ref,
             "basis": "sealie-shared-template" if cut.tier == "editorial" else "sealie-recursive-cut",
-            "tier": cut.tier,
+            "tier": "editorial" if cut.tier == "editorial" else "derived",
         }
         if validate_output:
             validate("component", row)
