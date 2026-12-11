@@ -3,7 +3,7 @@ from han_decompose.cutters.deal import CLASS_FORMS
 from han_decompose.sealie.cutter import CANON
 
 
-def test_deal_class_forms_include_cross_corpus_radical_synonyms():
+def test_deal_class_forms_include_cross_corpus_radical_synonyms() -> None:
     assert "𥫗" in CLASS_FORMS["竹"] and "⺮" in CLASS_FORMS["竹"]
     assert "⻖" in CLASS_FORMS["阜"] and "⻏" in CLASS_FORMS["邑"]
     assert "⻖" in CLASS_FORMS["阝"] and "⻏" in CLASS_FORMS["阝"]
@@ -14,7 +14,7 @@ def test_deal_class_forms_include_cross_corpus_radical_synonyms():
     assert "⻌" in CLASS_FORMS["辶"] and "⺜" in CLASS_FORMS["冃"]
 
 
-def test_sealie_canon_maps_radical_supplement_codepoints():
+def test_sealie_canon_maps_radical_supplement_codepoints() -> None:
     expected = {
         "⻏": "邑",
         "⺫": "网",
