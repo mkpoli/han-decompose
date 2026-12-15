@@ -126,8 +126,6 @@ def rasterise_polygon(
     minx, miny, maxx, maxy = box
     width = max(1, int(math.ceil((maxx - minx) * scale))) + 2 * pad
     height = max(1, int(math.ceil((maxy - miny) * scale))) + 2 * pad
-    image = Image.new("L", (width, height), 0)
-    draw = ImageDraw.Draw(image)
 
     def to_px(coords: np.ndarray) -> list[tuple[float, float]]:
         xs = (coords[:, 0] - minx) * scale + pad
@@ -135,13 +133,17 @@ def rasterise_polygon(
         return list(zip(xs.tolist(), ys.tolist(), strict=False))
 
     polys = [ink] if ink.geom_type == "Polygon" else list(getattr(ink, "geoms", []))
+    mask = np.zeros((height, width), dtype=bool)
     for poly in polys:
         if poly.geom_type != "Polygon" or poly.is_empty:
             continue
-        draw.polygon(to_px(np.asarray(poly.exterior.coords)), fill=1)
+        comp = Image.new("L", (width, height), 0)
+        cdraw = ImageDraw.Draw(comp)
+        cdraw.polygon(to_px(np.asarray(poly.exterior.coords)), fill=1)
         for hole in poly.interiors:
-            draw.polygon(to_px(np.asarray(hole.coords)), fill=0)
-    return np.asarray(image, dtype=bool), pad
+            cdraw.polygon(to_px(np.asarray(hole.coords)), fill=0)
+        mask |= np.asarray(comp, dtype=bool)
+    return mask, pad
 
 
 def px_to_glyph(
@@ -180,13 +182,17 @@ def mask_to_polygon(
     scale: float,
     pad: int,
 ) -> BaseGeometry:
-    """Convert a boolean raster mask back into a valid Shapely geometry."""
+    """Convert a boolean raster mask back into a valid Shapely geometry.
+
+    Classifies outer vs hole rings by nesting depth (even depth = foreground,
+    odd depth = hole) rather than sampling a single representative point, so
+    annular rings around glyph counters are preserved accurately.
+    """
     if not mask.any():
         return Polygon()
     padded = np.pad(mask.astype(np.uint8), 1, mode="constant", constant_values=0)
     contours = find_contours(padded, 0.5)
-    outers: list[Polygon] = []
-    holes: list[Polygon] = []
+    rings: list[Polygon] = []
     for contour in contours:
         if len(contour) < 4:
             continue
@@ -195,16 +201,26 @@ def mask_to_polygon(
         poly = Polygon(xy)
         if not poly.is_valid:
             poly = poly.buffer(0)
-        if poly.is_empty or poly.area <= 1e-3:
+        if poly.is_empty or poly.area <= 0.0:
             continue
-        rep = poly.representative_point()
-        rep_rc = glyph_to_px(np.array([[rep.x, rep.y]]), box, scale, pad)[0]
-        r = int(np.clip(round(rep_rc[0]), 0, mask.shape[0] - 1))
-        c = int(np.clip(round(rep_rc[1]), 0, mask.shape[1] - 1))
-        if mask[r, c]:
-            outers.append(poly)
+        if poly.geom_type == "Polygon":
+            rings.append(poly)
         else:
-            holes.append(poly)
+            for g in getattr(poly, "geoms", []):
+                if g.geom_type == "Polygon" and g.area > 0.0:
+                    rings.append(g)
+    if not rings:
+        return Polygon()
+    rings.sort(key=lambda p: p.area, reverse=True)
+    outers: list[Polygon] = []
+    holes: list[Polygon] = []
+    for i, ring in enumerate(rings):
+        pt = ring.representative_point()
+        depth = sum(1 for j in range(i) if rings[j].contains(pt))
+        if depth % 2 == 0:
+            outers.append(ring)
+        else:
+            holes.append(ring)
     if not outers:
         return Polygon()
     result = unary_union(outers)
@@ -451,13 +467,17 @@ def extract_skeleton_graph(
         coords = np.asarray(ordered, dtype=float)
         radii = edt[coords[:, 0].astype(int), coords[:, 1].astype(int)]
 
-        def touching_junction(pt: np.ndarray) -> int:
+        pid = int(piece_labels[int(coords[0, 0]), int(coords[0, 1])])
+
+        def touching_junction(pt: np.ndarray, piece_id: int = pid) -> int:
             r0, c0 = int(pt[0]), int(pt[1])
             best_j = -1
             for dr in (-2, -1, 0, 1, 2):
                 for dc in (-2, -1, 0, 1, 2):
                     nr, nc = r0 + dr, c0 + dc
                     if 0 <= nr < junc_labels.shape[0] and 0 <= nc < junc_labels.shape[1]:
+                        if int(piece_labels[nr, nc]) != piece_id:
+                            continue
                         jl = int(junc_labels[nr, nc])
                         if jl > 0:
                             best_j = jl - 1
@@ -467,7 +487,6 @@ def extract_skeleton_graph(
 
         sj = touching_junction(coords[0])
         ej = touching_junction(coords[-1])
-        pid = int(piece_labels[int(coords[0, 0]), int(coords[0, 1])])
         branches.append(
             Branch(
                 id=len(branches),
@@ -827,28 +846,30 @@ def extract_strokes_guided(
 
     guide_px = [_resample_polyline(glyph_to_px(g, box, scale, pad), step=1.5) for g in guides]
     guide_tangs = [_polyline_tangents(g) for g in guide_px]
-    guide_trees = [cKDTree(g) if len(g) > 0 else cKDTree(np.zeros((1, 2))) for g in guide_px]
+    valid_guides = [i for i, g in enumerate(guide_px) if len(g) > 0]
+    guide_trees = {i: cKDTree(guide_px[i]) for i in valid_guides}
     med_w_px = max(stroke_width * scale, 4.0)
 
     stroke_groups: list[list[Branch]] = [[] for _ in range(len(guides))]
-    for br in branches:
-        br_tangs = _polyline_tangents(br.coords)
-        best_s = 0
-        best_cost = float("inf")
-        for s_idx, tree in enumerate(guide_trees):
-            dists, idxs = tree.query(br.coords)
-            dist_cost = float(np.mean(dists))
-            if len(guide_tangs[s_idx]) > 0 and len(br_tangs) > 0:
-                gt = guide_tangs[s_idx][idxs]
-                cos_align = np.abs(np.sum(br_tangs * gt, axis=1))
-                ang_cost = 1.6 * med_w_px * float(np.mean(1.0 - cos_align))
-            else:
-                ang_cost = 0.0
-            cost = dist_cost + ang_cost
-            if cost < best_cost:
-                best_cost = cost
-                best_s = s_idx
-        stroke_groups[best_s].append(br)
+    if valid_guides:
+        for br in branches:
+            br_tangs = _polyline_tangents(br.coords)
+            best_s = valid_guides[0]
+            best_cost = float("inf")
+            for s_idx in valid_guides:
+                dists, idxs = guide_trees[s_idx].query(br.coords)
+                dist_cost = float(np.mean(dists))
+                if len(guide_tangs[s_idx]) > 0 and len(br_tangs) > 0:
+                    gt = guide_tangs[s_idx][idxs]
+                    cos_align = np.abs(np.sum(br_tangs * gt, axis=1))
+                    ang_cost = 1.6 * med_w_px * float(np.mean(1.0 - cos_align))
+                else:
+                    ang_cost = 0.0
+                cost = dist_cost + ang_cost
+                if cost < best_cost:
+                    best_cost = cost
+                    best_s = s_idx
+            stroke_groups[best_s].append(br)
 
     return _assemble_overlapping_strokes(
         ink=ink,
@@ -1032,7 +1053,9 @@ def one_to_one_stroke_metrics(
     reference: list[BaseGeometry],
 ) -> dict[str, float]:
     """Strict one-to-one Hungarian matching between predicted and reference strokes."""
-    n_pred = len(predicted)
+    # Strip empty prediction slots so deletion IoU is invariant to empty placeholders.
+    live_pred = [p for p in predicted if p is not None and not p.is_empty and p.area > 0]
+    n_pred = len(live_pred)
     n_ref = len(reference)
     if n_pred == 0 or n_ref == 0:
         return {
@@ -1045,7 +1068,7 @@ def one_to_one_stroke_metrics(
         }
 
     iou_mat = np.zeros((n_pred, n_ref), dtype=float)
-    for i, p in enumerate(predicted):
+    for i, p in enumerate(live_pred):
         for j, r in enumerate(reference):
             iou_mat[i, j] = polygon_iou(p, r)
 
@@ -1053,9 +1076,11 @@ def one_to_one_stroke_metrics(
     matched_ious = [float(iou_mat[i, j]) for i, j in zip(row_ind, col_ind, strict=False)]
 
     del_ious: list[float] = []
-    if n_ref > 1 and n_pred > 1:
-        for i, j in zip(row_ind, col_ind, strict=False):
-            rem_pred = [p for k, p in enumerate(predicted) if k != i and not p.is_empty]
+    if n_ref > 1:
+        ref_to_pred = {j: i for i, j in zip(row_ind, col_ind, strict=False)}
+        for j in range(n_ref):
+            drop_i = ref_to_pred.get(j, -1)
+            rem_pred = [p for k, p in enumerate(live_pred) if k != drop_i]
             rem_ref = [r for k, r in enumerate(reference) if k != j and not r.is_empty]
             u_pred = unary_union(rem_pred).buffer(0) if rem_pred else Polygon()
             u_ref = unary_union(rem_ref).buffer(0) if rem_ref else Polygon()

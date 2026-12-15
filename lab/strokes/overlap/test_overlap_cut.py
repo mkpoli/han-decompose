@@ -73,3 +73,17 @@ def test_mountain_guided_beats_disjoint_at_joins() -> None:
     )
     assert metrics["mean_stroke_iou"] > 0.95
     assert metrics["mean_deletion_iou"] > 0.95
+
+
+def test_mask_to_polygon_preserves_annulus_counter() -> None:
+    """An annular ring (e.g. fused 口 counter) must not be misclassified as a hole."""
+    outer = box(100, 100, 900, 900)
+    hole = box(260, 260, 740, 740)
+    annulus = outer.difference(hole)
+    b = annulus.bounds
+    scale = 256.0 / 800.0
+    mask, pad = oc.rasterise_polygon(annulus, b, scale)
+    recovered = oc.mask_to_polygon(mask, b, scale, pad)
+    assert not recovered.is_empty
+    assert oc.polygon_iou(recovered, annulus) > 0.98
+

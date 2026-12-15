@@ -388,8 +388,17 @@ def run_benchmark_donors(font_dir: Path) -> tuple[dict[str, Any], list[dict[str,
     with gzip.open(DONOR_LAB_GZ, "rt") as f:
         lab = json.load(f)
 
-    # Load KanjiVG 山 stroke centerlines from the archived stroke-paths SVG.
-    kvg_shan = cds.kvg_svg("山")
+    # Load KanjiVG 山 stroke centerlines from the tracked archived SVG (offline-safe).
+    import xml.etree.ElementTree as ET
+
+    tracked_shan = LAB_ROOT / "donor" / "stroke-paths" / "山.svg"
+    if tracked_shan.exists():
+        text = tracked_shan.read_text(encoding="utf-8")
+        if "xmlns:kvg" not in text.split("<svg", 1)[1].split(">", 1)[0]:
+            text = text.replace("<svg ", '<svg xmlns:kvg="http://kanjivg.tagaini.net" ', 1)
+        kvg_shan = ET.fromstring(text)
+    else:
+        kvg_shan = cds.kvg_svg("山")
     shan_guides_raw = [
         cds.sample_stroke(el.attrib["d"])
         for el in kvg_shan.iter("{http://www.w3.org/2000/svg}path")
