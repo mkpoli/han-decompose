@@ -33,6 +33,22 @@ From an `ids-input` worktree on `97724d4db` (2026-11-03).
 All 2,220 instances in the data split into three strokes covering the ink once (area 1.0,
 overlap 0).
 
+## `overlap/` — overlapping stroke reconstruction (method 9)
+
+Clean-room geometric stroke reconstruction inspired by Berio et al. (2022, *StrokeStyles*, ACM TOG),
+using only `shapely`, `scipy`, `scikit-image`, `numpy`, and `pillow` (no GPL code, no CGAL).
+
+| File | What it is |
+|---|---|
+| `overlap_cut.py` | Notch-pair neck cuts + medial-axis junction graph (X/T/L/Y) + host-vs-stem overlapping bridge reconstruction (`extract_strokes_guided` and `extract_strokes_unguided`), plus strict 1-to-1 Hungarian stroke & deletion IoU metrics. |
+| `bench_overlap.py` | Benchmarks against all 8 archived methods on the 25 山 donors, artificially unioned Noto Sans/Serif (`十 土 木 大 口 日 田 永 豕`), and real fused `豕` across static styles (Fangsong, Kai, WenKai, Woodblock, Plangothic), writing JSON + SVG comparison HTML. |
+| `test_overlap_cut.py` | Unit tests on synthetic `+`, `T`, and `山` geometries. |
+
+On the 25 archived 山 donors, `overlap_guided` beats `neckcut` in 25/25 donors (mean stroke IoU
+0.9793 vs 0.9414; deletion IoU 0.9845 vs 0.9635; union fidelity 1.0000). On artificially unioned
+Noto Sans/Serif (`十 土 木 大 口 日 田 永 豕`), mean stroke IoU reaches 0.9319 (del 0.9772) in Sans
+and 0.9603 (del 0.9872) in Serif.
+
 ## Elsewhere
 
 The code that reached `main` in other repositories:
