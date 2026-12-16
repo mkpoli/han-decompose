@@ -15,6 +15,7 @@ from .. import identifiers as I
 from ..descriptions import Description, Unnamed
 from ..ids import Node, spelled, walk
 from ..ids import place as ids_place
+from ..outline import Contour
 from ..pieces import Glyph
 from ..schema import Json, box
 
@@ -80,6 +81,7 @@ def cut(
     status: str = "accepted",
     method: str = "deal",
     division: str = "machine",
+    outline: Sequence[Contour] | None = None,
     **more: object,
 ) -> Json:
     """One cut: a node of the tree with its contours. Its path is that of its layer."""
@@ -104,10 +106,12 @@ def cut(
         "place": place(parent.operator or "", local[-1]) if local else "",
         "class": component,
         "contours": indices,
-        "box": box(glyph.contours, indices),
+        "box": box(outline, range(len(outline))) if outline is not None else box(glyph.contours, indices),
         "division": division,
         "status": status,
     }
+    if outline is not None:
+        out["outline"] = [[letters, points] for letters, points in outline]
     out.update({key: value for key, value in more.items() if value is not None})
     return out
 

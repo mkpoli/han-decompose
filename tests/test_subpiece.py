@@ -1,0 +1,154 @@
+import pathops
+import pytest
+
+from han_decompose import descriptions
+from han_decompose import geometry as G
+from han_decompose.cutters import deal, subpiece
+from han_decompose.pieces import Drawing, Glyph, assemble
+from han_decompose.schema import Json, problems
+
+from .conftest import FONT
+from .fonts import pinned_face
+from .test_pieces import box
+
+
+def _union(*paths: G.Path) -> G.Path:
+    return G.union_of(list(paths))
+
+
+def _hollow_box(x0: float, y0: float, x1: float, y1: float, t: float) -> G.Path:
+    outer = box(x0, y0, x1, y1)
+    inner = box(x0 + t, y0 + t, x1 - t, y1 - t)
+    out = pathops.op(outer, inner, pathops.PathOp.DIFFERENCE)
+    out.simplify()
+    return out
+
+
+def test_find_notches_and_watertight_neck_split_on_bridged_bars() -> None:
+    # Two vertical bars bridged by a narrow horizontal neck: 4 concave notches at the bridge corners.
+    left = box(100, 100, 300, 900)
+    right = box(500, 100, 700, 900)
+    bridge = box(280, 460, 520, 540)
+    fused = _union(left, right, bridge)
+
+    necks = subpiece.candidate_necks(fused)
+    assert necks, "bridged bars must yield at least one candidate neck"
+    assert necks[0].length == pytest.approx(80.0, abs=6.0)
+
+    parts = subpiece.split_at_chord(fused, necks[0].p0, necks[0].p1)
+    assert parts is not None and len(parts) == 2
+
+    orig_area = abs(fused.area)
+    parts_area = sum(abs(p.area) for p in parts)
+    assert abs(parts_area - orig_area) < 0.005 * orig_area, "split must be watertight"
+
+    overlap = abs(pathops.op(parts[0], parts[1], pathops.PathOp.INTERSECTION).area)
+    assert overlap < 1.0, "split halves must not overlap"
+
+
+def test_t_junction_single_notch_raycast_splits_cleanly() -> None:
+    # A vertical stem with a horizontal arm extending from its right side (L/T-junction).
+    stem = box(100, 100, 220, 900)
+    arm = box(200, 450, 700, 530)
+    fused = _union(stem, arm)
+
+    splits = subpiece.subpiece_candidates(fused, max_splits=6)
+    assert splits, "T-junction should produce at least one sub-piece split"
+    best = splits[0]
+    assert len(best.parts) == 2
+    orig_area = abs(fused.area)
+    assert abs(sum(abs(p.area) for p in best.parts) - orig_area) < 0.005 * orig_area
+
+
+def test_neck_chords_never_cut_through_a_counter() -> None:
+    # A 口-like hollow square fused via a short stem to a 十-like cross above it (like 古).
+    mouth = _hollow_box(220, 100, 780, 460, 60)
+    cross_h = box(150, 680, 850, 750)
+    cross_v = box(465, 440, 535, 900)
+    fused = _union(mouth, cross_h, cross_v)
+
+    necks = subpiece.candidate_necks(fused)
+    assert necks
+    # The top-ranked neck should sever the 70u vertical stem connecting 十 and 口.
+    assert any(60.0 <= n.length <= 85.0 for n in necks[:4])
+    splits = subpiece.subpiece_candidates(fused, max_splits=6)
+    # At least one split should preserve the hollow counter of 口 intact in the lower piece.
+    assert any(
+        len(s.parts) == 2 and any(G.windows([p]) == 1 for p in s.parts)
+        for s in splits
+    )
+
+
+def _cached_table() -> descriptions.Table:
+    try:
+        return descriptions.table("babelstone")
+    except Exception:
+        pytest.skip("The pinned tables are not in the cache; run `han-decompose fetch`.")
+
+
+def test_deal_subpiece_recovers_fused_synthetic_gu_and_validates_schema(outlines: Json, cuts: Json) -> None:
+    """Fusing 十 and 口 from a real font into a single piece causes piece-grain `deal.read` to fail
+    with `too-few-pieces`, while `allow_subpiece=True` cuts the connecting neck and produces a
+    Schema 2.0-valid `subpiece` reading with synthetic `outline` contours."""
+    table = _cached_table()
+    drawing = Drawing(pinned_face(FONT))
+    shi = drawing.glyph("U+5341")  # 十
+    kou = drawing.glyph("U+53E3")  # 口
+    gu_desc = table.first("古")
+    assert shi is not None and kou is not None and gu_desc is not None
+
+    # Build a synthetic single-piece fused 古 (十 touching 口's top bar with a 70u stem).
+    shi_scaled = G.scaled(shi.pieces, (160, 450, 840, 920))
+    kou_scaled = G.scaled(kou.pieces, (220, 80, 780, 470))
+    fused_outline = G.union_of([*shi_scaled, *kou_scaled])
+    contours = subpiece.path_to_contours(fused_outline)
+    paths = [G.filled(c) for c in fused_outline.contours]
+    fused_glyph: Glyph = assemble(FONT, "U+53E4", contours, paths, fused_outline, 1000.0)
+    assert len(fused_glyph.pieces) == 1, "synthetic fused 古 must be a single merged piece"
+
+    with pytest.raises(deal.Skipped) as skipped:
+        deal.read(fused_glyph, [drawing], gu_desc, gu_desc.tree(), table.glyph)
+    assert skipped.value.code == "too-few-pieces"
+
+    rows = deal.read(fused_glyph, [drawing], gu_desc, gu_desc.tree(), table.glyph, allow_subpiece=True)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["method"]["grain"] == "subpiece"
+    assert row["complete"] is True
+    assert len(row["cuts"]) == 2
+    assert all("outline" in cut and len(cut["outline"]) >= 1 for cut in row["cuts"])
+
+    # Validate against Schema 2.0 with the synthetic outline file.
+    outlines_file: Json = {**outlines, "glyphs": {"U+53E4": fused_glyph.record()}}
+    cuts_file: Json = {
+        **{k: cuts[k] for k in ("format", "font", "design")},
+        "drawn": {},
+        "readings": rows,
+        "skipped": [],
+    }
+    assert problems("outlines", outlines_file) == []
+    assert problems("cuts", cuts_file, outlines_file) == []
+
+    # Corrupting a sub-piece cut's box is caught against its synthetic outline.
+    bad_cut = {**row["cuts"][0], "box": [0, 0, 10, 10]}
+    bad_file: Json = {**cuts_file, "readings": [{**row, "cuts": [bad_cut, row["cuts"][1]]}]}
+    assert any("the outline spans" in msg for msg in problems("cuts", bad_file, outlines_file))
+
+
+def test_deal_subpiece_recovers_real_fused_noto_gu() -> None:
+    """Real Noto Sans CJK JP `古` (U+53E4) is a single fused piece in piece-grain; `allow_subpiece`
+    splits it cleanly into 十 and 口 with a valid Schema 2.0 reading."""
+    table = _cached_table()
+    drawing = Drawing(pinned_face(FONT))
+    glyph = drawing.glyph("U+53E4")
+    desc = table.first("古")
+    assert glyph is not None and desc is not None
+    if len(glyph.pieces) >= 2:
+        pytest.skip("This font does not fuse 古 into a single piece.")
+
+    rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=True)
+    assert len(rows) == 1
+    assert rows[0]["method"]["grain"] == "subpiece"
+    assert rows[0]["complete"] is True
+    assert [c["class"] for c in rows[0]["cuts"]] == ["u:5341", "u:53E3"]
+    assert all("outline" in c for c in rows[0]["cuts"])

@@ -197,8 +197,11 @@ def cut_problems(cuts: Json, outlines: Json | None = None) -> list[str]:
         elif drawn is not None:
             universe = set(range(len(drawn["contours"])))
         seen: dict[tuple[int, ...], set[int]] = {}
+        subpiece = reading["method"]["grain"] == "subpiece"
+        seen_outlines: dict[tuple[int, ...], bool] = {}
         for cut in reading["cuts"]:
             path, contours = tuple(cut["path"]), cut["contours"]
+            cut_outline = cut.get("outline")
             out += _precision(cut)
             if path in nodes:
                 if cut["place"] != place_of(nodes, path):
@@ -220,9 +223,19 @@ def cut_problems(cuts: Json, outlines: Json | None = None) -> list[str]:
                 out.append(f"{cut['id']}: the contours are not ascending.")
             if cut["sig"] != I.sig(cut["class"], contours):
                 out.append(f"{cut['id']}: the signature is not that of its class and contours.")
+            if cut_outline is not None:
+                for index, (commands, flat) in enumerate(cut_outline):
+                    if len(flat) != 2 * point_count(commands):
+                        out.append(
+                            f"{cut['id']}: outline contour {index} has {len(flat) // 2} points, "
+                            f"{commands!r} asks for {point_count(commands)}."
+                        )
+                expected_box = box(cut_outline, range(len(cut_outline)))
+                if cut["box"] != expected_box:
+                    out.append(f"{cut['id']}: the box is {cut['box']}, the outline spans {expected_box}.")
             if universe is not None and not set(contours) <= universe:
                 out.append(f"{cut['id']}: holds contours {sorted(set(contours) - universe)} its layer lacks.")
-            elif drawn is not None and cut["box"] != box(drawn["contours"], contours):
+            elif cut_outline is None and drawn is not None and cut["box"] != box(drawn["contours"], contours):
                 out.append(
                     f"{cut['id']}: the box is {cut['box']}, the contours span {box(drawn['contours'], contours)}."
                 )
@@ -236,9 +249,10 @@ def cut_problems(cuts: Json, outlines: Json | None = None) -> list[str]:
                 elif _ancestor(other, path):
                     if not theirs <= mine:
                         out.append(f"{cut['id']}: lacks a contour its descendant at {I.path_text(other)} holds.")
-                elif mine & theirs:
+                elif mine & theirs and not (subpiece and cut_outline is not None and seen_outlines.get(other, False)):
                     out.append(f"{cut['id']}: contours {sorted(mine & theirs)} are also at {I.path_text(other)}.")
             seen[path] = mine
+            seen_outlines[path] = cut_outline is not None
         for node in reading.get("opened", ()):
             if node["structure"] != I.structure_id(node["text"]):
                 out.append(f"{glyph}: {node['structure']} does not name {node['text']}.")

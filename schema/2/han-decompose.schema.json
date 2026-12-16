@@ -801,6 +801,14 @@
         "contours": {
           "$ref": "#/$defs/contourSet"
         },
+        "outline": {
+          "description": "Synthetic contours of a sub-piece cut at a seam when the font fuses this component with a neighbour.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/contour"
+          },
+          "minItems": 1
+        },
         "box": {
           "$ref": "#/$defs/box"
         },
@@ -895,6 +903,7 @@
           "enum": [
             "piece",
             "contour",
+            "subpiece",
             "stroke"
           ]
         }
