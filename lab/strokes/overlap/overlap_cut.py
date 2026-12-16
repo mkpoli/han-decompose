@@ -4,20 +4,10 @@ Inspired by the geometric concepts in Berio et al. (2022), "StrokeStyles:
 Stroke-Based Segmentation and Stylization of Fonts" (ACM TOG), without using
 any GPL code or CGAL dependencies.
 
-Architecture:
-1. Detect outline concavities (reflex notches) and build interior notch-pair
-   neck cuts, severing the glyph silhouette into clean stroke segments without
-   Voronoi wedge bleeding or circular MAT-ball swelling at joins.
-2. Extract the medial-axis skeleton graph, collapse split-T crossings, and
-   classify junctions (X, T, L, Y) via tangent/offset/width continuation.
-3. Assign severed pieces to strokes (either template-free via junction
-   continuations, or guided by reference centerlines with tangent alignment).
-4. Reconstruct **overlapping** per-stroke polygons clipped to ``ink``:
-   - Strokes continuing across a junction bridge cleanly between their pieces.
-   - Strokes abutting a junction extend cleanly across their notch cut into the
-     host interior (half-width rectangular/tapered overlap, clipped to ``ink``).
-   - Union of all strokes reproduces 100% of ``ink`` with 0 spill, while
-     deleting any stroke leaves neighbouring strokes unbroken.
+The medial axis supplies branch directions and stroke labels. Polygonizing the
+outline with notch cuts retains the original ink edges. At T and Y junctions
+a tangent-matched seam restores the host while the stem projects into it.
+At crossings each through stroke bridges its opposite cut edges.
 """
 
 from __future__ import annotations
@@ -31,9 +21,10 @@ from PIL import Image, ImageDraw
 from scipy import ndimage
 from scipy.optimize import linear_sum_assignment
 from scipy.spatial import cKDTree
+from shapely import contains_xy
 from shapely.geometry import LineString, Point, Polygon
 from shapely.geometry.base import BaseGeometry
-from shapely.ops import unary_union
+from shapely.ops import polygonize, split, unary_union
 from skimage.measure import find_contours
 from skimage.morphology import medial_axis
 
@@ -60,15 +51,16 @@ class Branch:
     def endpoint(self, end: int) -> np.ndarray:
         return self.coords[0] if end == 0 else self.coords[-1]
 
-    def outward_tangent(self, end: int, span: int = 8) -> np.ndarray:
-        """Unit vector pointing *into* the junction (away from the branch body)."""
-        n = len(self.coords)
-        if n < 2:
-            return np.array([0.0, 0.0])
-        k = min(span, n - 1)
-        vec = (self.coords[0] - self.coords[k]) if end == 0 else (self.coords[-1] - self.coords[-1 - k])
-        norm = float(np.hypot(vec[0], vec[1]))
-        return vec / norm if norm > 1e-6 else np.array([0.0, 0.0])
+    def approach(self, end: int, span: int) -> tuple[np.ndarray, np.ndarray, float]:
+        """Sample position, inward tangent and radius outside the junction flare."""
+        points = self.coords if end == 0 else self.coords[::-1]
+        radii = self.radii if end == 0 else self.radii[::-1]
+        # Skip the first third of the window where the medial axis bends
+        # toward the center of a widened junction.
+        start = min(span // 3, len(points) // 3)
+        delta = points[start] - points[min(span, len(points) - 1)]
+        unit = delta / max(np.linalg.norm(delta), 1e-9)
+        return points[start], unit, float(np.median(radii[start:span]))
 
     def end_radius(self, end: int, span: int = 6) -> float:
         if len(self.radii) == 0:
@@ -229,10 +221,35 @@ def mask_to_polygon(
     return result.buffer(0)
 
 
-def _resample_polyline(pts: np.ndarray, step: float = 2.0) -> np.ndarray:
-    """Densely resample a 2D polyline at arc-length intervals of `step`."""
+def _resample_polyline(
+    pts: np.ndarray,
+    step: float = 2.0,
+) -> np.ndarray:
+    """Densely resample a 2D polyline at arc-length intervals of `step`.
+
+    Rows containing NaN act as explicit pen-up chain separators so multi-branch
+    guides (e.g. a contour around a counter) never interpolate across gaps.
+    """
     if len(pts) < 2:
-        return pts
+        return pts[~np.isnan(pts[:, 0])] if len(pts) else pts
+    bad = np.isnan(pts[:, 0]) | np.isnan(pts[:, 1])
+    if np.any(bad):
+        # Split on NaN separator rows and keep NaN markers between resampled runs.
+        runs: list[np.ndarray] = []
+        start = 0
+        for idx in range(len(pts) + 1):
+            if idx == len(pts) or bad[idx]:
+                if idx > start:
+                    runs.append(_resample_polyline(pts[start:idx], step=step))
+                start = idx + 1
+        if not runs:
+            return np.zeros((0, 2), dtype=float)
+        out: list[np.ndarray] = []
+        for i, r in enumerate(runs):
+            if i > 0:
+                out.append(np.array([[np.nan, np.nan]]))
+            out.append(r)
+        return np.vstack(out)
     diffs = np.diff(pts, axis=0)
     seg_lens = np.hypot(diffs[:, 0], diffs[:, 1])
     total = float(seg_lens.sum())
@@ -245,10 +262,20 @@ def _resample_polyline(pts: np.ndarray, step: float = 2.0) -> np.ndarray:
 
 
 def _polyline_tangents(pts: np.ndarray) -> np.ndarray:
-    """Compute unit tangent vectors at each point of a 2D polyline."""
+    """Compute unit tangent vectors at each non-NaN point of a 2D polyline."""
     n = len(pts)
     if n < 2:
         return np.zeros((n, 2), dtype=float)
+    bad = np.isnan(pts[:, 0]) | np.isnan(pts[:, 1])
+    if np.any(bad):
+        out = np.zeros((n, 2), dtype=float)
+        start = 0
+        for idx in range(n + 1):
+            if idx == n or bad[idx]:
+                if idx > start:
+                    out[start:idx] = _polyline_tangents(pts[start:idx])
+                start = idx + 1
+        return out
     grads = np.zeros_like(pts, dtype=float)
     grads[0] = pts[1] - pts[0]
     grads[-1] = pts[-1] - pts[-2]
@@ -262,124 +289,135 @@ def _polyline_tangents(pts: np.ndarray) -> np.ndarray:
 # ------------------------------------------- concavity detection & neck bridges
 
 
-def find_notch_cuts(
-    ink: BaseGeometry,
-    stroke_width: float,
-) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Find facing reflex-corner pairs whose interior chord bridges a stroke join.
+def _segments_strictly_cross(a0: np.ndarray, a1: np.ndarray, b0: np.ndarray, b1: np.ndarray) -> bool:
+    """True iff segments (a0, a1) and (b0, b1) properly cross in their interiors."""
+    # Shared endpoint is not a crossing.
+    for pa in (a0, a1):
+        for pb in (b0, b1):
+            if math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < 1e-3:
+                return False
 
-    Returns a list of ``(p_a, p_b)`` pairs in glyph coordinates ``(x, y)``.
-    """
-    reach = max(4.0, 0.45 * stroke_width)
-    limit = 1.75 * stroke_width
-    notches: list[tuple[float, float]] = []
+    def cross(o: np.ndarray, u: np.ndarray, v: np.ndarray) -> float:
+        return float((u[0] - o[0]) * (v[1] - o[1]) - (u[1] - o[1]) * (v[0] - o[0]))
 
+    d1 = cross(a0, a1, b0)
+    d2 = cross(a0, a1, b1)
+    d3 = cross(b0, b1, a0)
+    d4 = cross(b0, b1, a1)
+    return (d1 * d2 < -1e-6) and (d3 * d4 < -1e-6)
+
+
+def _corners(ink: BaseGeometry) -> dict[tuple[float, float], np.ndarray]:
+    """Collect inward turns and their unit edge rays, accounting for hole winding."""
+    corners = {}
     polys = [ink] if ink.geom_type == "Polygon" else list(getattr(ink, "geoms", []))
     for poly in polys:
         if poly.geom_type != "Polygon" or poly.is_empty:
             continue
-        for ring in [poly.exterior, *poly.interiors]:
+        for idx, ring in enumerate([poly.exterior, *poly.interiors]):
             coords = np.asarray(ring.coords)[:-1]
             if len(coords) < 4:
                 continue
-            # Densify long edges so sharp 90-degree corners always have samples at `reach`.
-            closed = np.vstack([coords, coords[:1]])
-            along = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(closed, axis=0).T))])
-            total = float(along[-1])
-            if total <= 4.0 * reach:
-                continue
+            edges = coords - np.roll(coords, 1, axis=0)
+            angles = np.arctan2(edges[:, 1], edges[:, 0])
+            turns = (np.roll(angles, -1) - angles + np.pi) % (2 * np.pi) - np.pi
+            if ring.is_ccw == (idx == 0):
+                turns = -turns
+            for i in np.flatnonzero(turns > math.radians(15)):
+                rays = np.array([-edges[i], edges[(i + 1) % len(edges)]])
+                if np.all(np.linalg.norm(rays, axis=1) > 0):
+                    corners[tuple(coords[i])] = rays / np.linalg.norm(rays, axis=1)[:, None]
+    return corners
 
-            def at(distance: np.ndarray, along=along, closed=closed, total=total) -> np.ndarray:
-                d = np.mod(distance, total)
-                return np.column_stack(
-                    [np.interp(d, along, closed[:, 0]), np.interp(d, along, closed[:, 1])]
-                )
 
-            middle = 0.5 * (at(along[:-1] - reach) + at(along[:-1] + reach))
-            outside = np.array(
-                [not ink.contains(Point(float(pt[0]), float(pt[1]))) for pt in middle],
-                dtype=bool,
-            )
-            together = 0.35 * reach
-            idx = 0
-            while idx < len(outside):
-                if not outside[idx]:
-                    idx += 1
-                    continue
-                end = idx
-                while (
-                    end + 1 < len(outside)
-                    and outside[end + 1]
-                    and (along[end + 1] - along[end]) < together
-                ):
-                    end += 1
-                run = range(idx, end + 1)
-                sharp = max(
-                    run,
-                    key=lambda i: math.hypot(
-                        coords[i, 0] - middle[i, 0], coords[i, 1] - middle[i, 1]
-                    ),
-                )
-                notches.append((float(coords[sharp, 0]), float(coords[sharp, 1])))
-                idx = end + 1
+@dataclass
+class _Neck:
+    """A chord across the ink and the two outline rays at each endpoint."""
 
-    if len(notches) < 2:
+    a: np.ndarray
+    b: np.ndarray
+    flank_a: np.ndarray
+    flank_b: np.ndarray
+    side_a: np.ndarray
+    side_b: np.ndarray
+    smooth: bool
+
+    def seam(self, ink: BaseGeometry) -> LineString:
+        """Restore the hidden edge from its two tangents when they agree."""
+        chord = LineString([self.a, self.b])
+        if not self.smooth or self.flank_a @ self.flank_b < -1 + 1e-10:
+            return chord
+        handle = chord.length / 3
+        t = np.linspace(0, 1, 13)[:, None]
+        curve = LineString(
+            (1 - t) ** 3 * self.a
+            + 3 * t * (1 - t) ** 2 * (self.a - self.flank_a * handle)
+            + 3 * t**2 * (1 - t) * (self.b - self.flank_b * handle)
+            + t**3 * self.b
+        )
+        return curve if ink.covers(curve) else chord
+
+    def extension(self, seam: LineString, depth: float) -> BaseGeometry:
+        """Project the stem along its sides to a flat cap inside the host."""
+        direction = -(self.side_a + self.side_b)
+        norm = np.linalg.norm(direction)
+        if norm < 1e-8 or depth <= 0:
+            return Polygon()
+        direction /= norm
+        # At an acute junction the farther corner can already lie beyond
+        # the nominal cap. Advance the cap so the sides never fold back.
+        offset = (self.b - self.a) @ direction / 2
+        reach = max(depth, abs(offset))
+        return Polygon(
+            [
+                *seam.coords,
+                self.b + direction * (reach - offset),
+                self.a + direction * (reach + offset),
+            ]
+        ).buffer(0)
+
+
+def _necks(ink: BaseGeometry, stroke_width: float) -> list[_Neck]:
+    """Prefer short chords with parallel stem sides and a continuous host edge."""
+    corners = _corners(ink)
+    if len(corners) < 2:
         return []
+    pts = np.asarray(list(corners))
+    candidates = []
+    # Oblique joins may span more than twice the median width.
+    for i, j in sorted(cKDTree(pts).query_pairs(2.6 * stroke_width)):
+        a, b = pts[i], pts[j]
+        length = np.linalg.norm(b - a)
+        if length < 1e-8 or not ink.contains(LineString([a, b])):
+            continue
+        d = (b - a) / length
+        left, right = corners[tuple(a)], corners[tuple(b)]
+        u, s = left[np.argsort(left @ d)]
+        v, t = right[np.argsort(-right @ d)]
+        smooth = min(-u @ d, v @ d) > 0.94 and -u @ v > 0.9
+        priority = 0.8 * length if smooth and s @ t > 0.7 else length
+        candidates.append((priority, i, j, _Neck(a, b, u, v, s, t, smooth)))
 
-    pts = np.asarray(notches, dtype=float)
-    tree = cKDTree(pts)
-    cuts: list[tuple[np.ndarray, np.ndarray]] = []
-    seen: set[tuple[int, int]] = set()
-    for i, pa in enumerate(pts):
-        for j in tree.query_ball_point(pa, limit):
-            if j <= i:
-                continue
-            key = (i, j)
-            if key in seen:
-                continue
-            pb = pts[j]
-            if math.hypot(pb[0] - pa[0], pb[1] - pa[1]) < 4.0:
-                continue
-            # Interior check (inset slightly so boundary rounding never rejects a true bridge).
-            line = LineString(
-                [
-                    (pa[0] + 0.03 * (pb[0] - pa[0]), pa[1] + 0.03 * (pb[1] - pa[1])),
-                    (pb[0] + 0.03 * (pa[0] - pb[0]), pb[1] + 0.03 * (pa[1] - pb[1])),
-                ]
-            )
-            if not ink.covers(line):
-                continue
-            seen.add(key)
-            cuts.append((pa.copy(), pb.copy()))
-    return cuts
+    # Reserve short edges before testing diagonals. A two-edge path already
+    # closes a corner, so its hypotenuse would cut off an extra triangular tab.
+    adj: dict[int, set[int]] = {}
+    accepted: list[_Neck] = []
+    for _, i, j, neck in sorted(candidates, key=lambda item: item[0]):
+        if adj.get(i, set()) & adj.get(j, set()):
+            continue
+        if any(_segments_strictly_cross(neck.a, neck.b, n.a, n.b) for n in accepted):
+            continue
+        adj.setdefault(i, set()).add(j)
+        adj.setdefault(j, set()).add(i)
+        accepted.append(neck)
+
+    # Opposing rays usually run along the spine between two separate joins.
+    return [n for n in accepted if n.side_a @ n.side_b >= 0 or np.linalg.norm(n.b - n.a) <= 0.8 * stroke_width]
 
 
-def sever_mask_at_cuts(
-    mask: np.ndarray,
-    cuts: list[tuple[np.ndarray, np.ndarray]],
-    box: tuple[float, float, float, float],
-    scale: float,
-    pad: int,
-) -> tuple[np.ndarray, int]:
-    """Draw notch-pair neck cuts into `mask` to produce cleanly severed pieces."""
-    broken = mask.copy()
-    if cuts:
-        img = Image.new("L", (broken.shape[1], broken.shape[0]), 0)
-        draw = ImageDraw.Draw(img)
-        for pa, pb in cuts:
-            rc = glyph_to_px(np.vstack([pa, pb]), box, scale, pad)
-            ra, ca = float(rc[0, 0]), float(rc[0, 1])
-            rb, cb = float(rc[1, 0]), float(rc[1, 1])
-            dr, dc = rb - ra, cb - ca
-            norm = max(1e-6, math.hypot(dr, dc))
-            ext = 2.2 / norm
-            draw.line(
-                [(ca - dc * ext, ra - dr * ext), (cb + dc * ext, rb + dr * ext)],
-                fill=1,
-                width=3,
-            )
-        broken &= ~np.asarray(img, dtype=bool)
-    return ndimage.label(broken, structure=np.ones((3, 3), dtype=int))
+def find_notch_cuts(ink: BaseGeometry, stroke_width: float) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Return the endpoints of the non-crossing neck cuts in glyph coordinates."""
+    return [(n.a, n.b) for n in _necks(ink, stroke_width)]
 
 
 # --------------------------------------------------- skeleton graph extraction
@@ -399,9 +437,7 @@ def _trace_chain(
             (r + dr, c + dc)
             for dr in (-1, 0, 1)
             for dc in (-1, 0, 1)
-            if (dr != 0 or dc != 0)
-            and (r + dr, c + dc) in pixels
-            and (r + dr, c + dc) not in visited
+            if (dr != 0 or dc != 0) and (r + dr, c + dc) in pixels and (r + dr, c + dc) not in visited
         ]
         if not nexts:
             break
@@ -416,16 +452,17 @@ def extract_skeleton_graph(
     mask: np.ndarray,
     edt: np.ndarray,
     prune_spur_ratio: float = 1.35,
+    *,
+    skeleton: np.ndarray | None = None,
 ) -> tuple[list[Branch], list[Junction]]:
     """Extract medial-axis branches and junctions, merging split-T crossings."""
-    skeleton = medial_axis(mask)
+    if skeleton is None:
+        skeleton = medial_axis(mask, rng=0)
     if not skeleton.any():
         return [], []
 
     kernel = np.ones((3, 3), dtype=np.uint8)
-    deg = ndimage.convolve(skeleton.astype(np.uint8), kernel, mode="constant") - skeleton.astype(
-        np.uint8
-    )
+    deg = ndimage.convolve(skeleton.astype(np.uint8), kernel, mode="constant") - skeleton.astype(np.uint8)
     junc_mask = skeleton & (deg >= 3)
     junc_zone = ndimage.binary_dilation(junc_mask, kernel) & skeleton
 
@@ -454,12 +491,7 @@ def extract_skeleton_graph(
         ends = [
             (r, c)
             for r, c in px_set
-            if sum(
-                1
-                for dr in (-1, 0, 1)
-                for dc in (-1, 0, 1)
-                if (dr != 0 or dc != 0) and (r + dr, c + dc) in px_set
-            )
+            if sum(1 for dr in (-1, 0, 1) for dc in (-1, 0, 1) if (dr != 0 or dc != 0) and (r + dr, c + dc) in px_set)
             <= 1
         ]
         start_px = ends[0] if ends else (int(rr[0]), int(cc[0]))
@@ -523,9 +555,7 @@ def extract_skeleton_graph(
         root = j_find(old_id)
         if root not in root_to_new:
             root_to_new[root] = len(new_junctions)
-            new_junctions.append(
-                Junction(id=len(new_junctions), center=junc.center.copy(), radius=junc.radius)
-            )
+            new_junctions.append(Junction(id=len(new_junctions), center=junc.center.copy(), radius=junc.radius))
         else:
             nj = new_junctions[root_to_new[root]]
             nj.center = 0.5 * (nj.center + junc.center)
@@ -544,12 +574,29 @@ def extract_skeleton_graph(
         remapped.append(br)
     junctions = new_junctions
 
+    # Precompute max sibling branch length at each junction for serif-spur pruning.
+    max_len_at_junc: dict[int, float] = {}
+    for br in remapped:
+        blen = br.length
+        if br.start_junction != -1:
+            max_len_at_junc[br.start_junction] = max(max_len_at_junc.get(br.start_junction, 0.0), blen)
+        if br.end_junction != -1:
+            max_len_at_junc[br.end_junction] = max(max_len_at_junc.get(br.end_junction, 0.0), blen)
+
     kept: list[Branch] = []
     for br in remapped:
         is_terminal = (br.start_junction == -1) != (br.end_junction == -1)
         if is_terminal:
             jid = br.start_junction if br.start_junction != -1 else br.end_junction
-            if br.length < prune_spur_ratio * max(junctions[jid].radius, 2.0):
+            jrad = max(junctions[jid].radius, 2.0)
+            blen = br.length
+            if blen < prune_spur_ratio * jrad:
+                continue
+            # Prune Mincho triangular terminal serifs (ウロコ): short rapidly-tapering
+            # spurs at the end of a much longer stroke.
+            free_end = 1 if br.start_junction != -1 else 0
+            tip_rad = float(br.radii[0] if free_end == 0 else br.radii[-1])
+            if blen < 2.8 * jrad and tip_rad < 0.35 * jrad and blen < 0.25 * max_len_at_junc.get(jid, 0.0):
                 continue
         kept.append(br)
 
@@ -567,29 +614,34 @@ def extract_skeleton_graph(
 
 
 def _continuation_score(
-    b1: Branch, e1: int, b2: Branch, e2: int, jrad: float
+    b1: Branch, e1: int, b2: Branch, e2: int, jrad: float, center: np.ndarray | None = None
 ) -> float:
-    t1 = b1.outward_tangent(e1)
-    t2 = b2.outward_tangent(e2)
+    # Near a crossing the medial axis veers towards the widest part of the
+    # junction. Sample over a full diameter to recover the incoming direction.
+    span = max(8, round(2 * jrad))
+
+    a, t1, radius_a = b1.approach(e1, span)
+    b, t2, radius_b = b2.approach(e2, span)
     cos_straight = float(-np.dot(t1, t2))
     if cos_straight < math.cos(math.radians(55.0)):
         return 0.0
     ang_score = max(0.0, (cos_straight - 0.5) / 0.5)
 
-    p1, p2 = b1.endpoint(e1), b2.endpoint(e2)
-    chord = p2 - p1
-    chord_len = float(np.hypot(chord[0], chord[1]))
-    if chord_len > 1e-6:
-        dir_avg = t1 - t2
-        dir_norm = float(np.hypot(dir_avg[0], dir_avg[1]))
-        if dir_norm > 1e-6:
-            dir_u = dir_avg / dir_norm
-            perp = abs(chord[0] * dir_u[1] - chord[1] * dir_u[0])
-            offset_score = math.exp(-0.5 * (perp / max(jrad, 2.0)) ** 2)
-        else:
-            offset_score = 1.0
+    if center is not None:
+        # In crowded crossings even unrelated arms meet at the same medial
+        # pixel. Compare their extrapolated axes at the junction instead.
+        # Opposite tangents give opposite signs to the same lateral offset.
+        normal_a = np.array([-t1[1], t1[0]])
+        normal_b = np.array([-t2[1], t2[0]])
+        miss = abs((a - center) @ normal_a + (b - center) @ normal_b)
+        if miss > min(radius_a, radius_b):
+            return 0.0
+        offset_score = math.exp(-0.5 * (miss / min(radius_a, radius_b)) ** 2)
     else:
-        offset_score = 1.0
+        chord = b2.endpoint(e2) - b1.endpoint(e1)
+        axis = (t1 - t2) / np.linalg.norm(t1 - t2)
+        perp = abs(chord[0] * axis[1] - chord[1] * axis[0])
+        offset_score = math.exp(-0.5 * (perp / max(jrad, 2.0)) ** 2)
 
     r1, r2 = b1.end_radius(e1), b2.end_radius(e2)
     width_ratio = min(r1, r2) / max(r1, r2, 1e-6)
@@ -615,7 +667,9 @@ def classify_junctions(
                 bb, eb = inc[b]
                 if ba == bb:
                     continue
-                s = _continuation_score(branches[ba], ea, branches[bb], eb, junc.radius)
+                s = _continuation_score(
+                    branches[ba], ea, branches[bb], eb, junc.radius, junc.center if k >= 4 else None
+                )
                 if s >= continuation_thresh:
                     scored.append((s, a, b))
         scored.sort(reverse=True)
@@ -642,99 +696,120 @@ def classify_junctions(
 # ----------------------------------------- overlapping stroke area synthesis
 
 
-def _sweep_strip(p0: np.ndarray, p1: np.ndarray, r0: float, r1: float) -> BaseGeometry:
-    """Flat-ended tapered quadrilateral connecting cross-sections (p0, r0) and (p1, r1)."""
-    vec = p1 - p0
-    length = float(np.hypot(vec[0], vec[1]))
-    if length < 1e-6:
-        return Point(float(p0[0]), float(p0[1])).buffer(max(float(r0), float(r1), 0.5), quad_segs=8)
-    n = np.array([-vec[1] / length, vec[0] / length])
-    q0 = p0 + n * max(float(r0), 0.5)
-    q1 = p1 + n * max(float(r1), 0.5)
-    q2 = p1 - n * max(float(r1), 0.5)
-    q3 = p0 - n * max(float(r0), 0.5)
-    poly = Polygon([tuple(q0), tuple(q1), tuple(q2), tuple(q3)])
-    return poly.buffer(0) if not poly.is_valid else poly
+def _split_elbows(
+    face: Polygon, coords: np.ndarray, owners: np.ndarray, totals: np.ndarray, width: float, depth: float
+) -> list[tuple[int, BaseGeometry]]:
+    """Continue an inner edge to the opposite outline at an unpaired elbow."""
+    votes = np.bincount(owners, minlength=len(totals))
+    present = np.flatnonzero(votes >= np.maximum(1, 0.3 * totals))
+    if len(present) <= 1:
+        return [(int(present[0]) if len(present) else int(votes.argmax()), face)]
+    best_gain = 0
+    best = None
+    # Keep the cut that most increases correctly assigned pixel votes.
+    for a, rays in _corners(face).items():
+        for along, across in [rays, rays[::-1]]:
+            ray = LineString([a, a - along * 3 * width])
+            clipped = ray.intersection(face)
+            for segment in getattr(clipped, "geoms", [clipped]):
+                if segment.geom_type != "LineString" or not segment.length or segment.distance(Point(a)) > 1e-6:
+                    continue
+                # Extend slightly beyond the boundary so split nodes the outer edge.
+                line = LineString([a, a - along * (segment.length + width * 1e-5)])
+                pair = list(split(face, line).geoms)
+                if len(pair) != 2:
+                    continue
+                left = contains_xy(pair[0], *coords.T)
+                sub = np.bincount(owners[left], minlength=len(totals))
+                gain = sub.max() + (votes - sub).max() - votes.max()
+                if gain > best_gain:
+                    best_gain = gain
+                    best = pair, left, across
+    if best is None:
+        return [(int(votes.argmax()), face)]
+    pair, left, across = best
+    # Take the shared edge from the split itself. Re-intersecting the ray can
+    # shift its far endpoint by a fraction of a unit and disconnect the cap.
+    seam = pair[0].boundary.intersection(pair[1].boundary)
+    pieces = []
+    for region, mask in zip(pair, [left, ~left], strict=True):
+        pieces.extend(_split_elbows(region, coords[mask], owners[mask], totals, width, depth))
+    if seam.geom_type != "LineString" or seam.is_empty or depth <= 0:
+        return pieces
+    a, b = np.asarray(seam.coords)[[0, -1]]
+    ext = Polygon([a, b, b - across * depth, a - across * depth]).intersection(face)
+    return [(idx, p.union(ext) if p.intersection(seam).length > 0.9 * seam.length else p) for idx, p in pieces]
 
 
-def _extend_across_cut(
-    pa: np.ndarray,
-    pb: np.ndarray,
-    stroke_poly: BaseGeometry,
-    extend_depth: float,
-) -> BaseGeometry:
-    """Extend an abutting stroke cleanly across a severed notch cut (pa, pb).
+def _vector_parts(
+    ink: BaseGeometry, coords: np.ndarray, owners: np.ndarray, count: int, width: float, depth: float
+) -> list[list[BaseGeometry]]:
+    """Partition the original vector outline. Raster samples vote only on ownership."""
+    necks = _necks(ink, width)
+    lines = [neck.seam(ink) for neck in necks]
+    extensions = [neck.extension(line, depth) for neck, line in zip(necks, lines, strict=True)]
 
-    Only extends when `stroke_poly` *terminates* at the cut (i.e. `pa` and `pb`
-    are its left/right edges). If `stroke_poly` continues laterally past `pa`
-    or `pb` along the cut line, it is the *host* stroke running alongside the
-    cut and must NOT extrude a bump into the abutting stem.
-    """
-    mid = 0.5 * (pa + pb)
-    vec = pb - pa
-    length = float(np.hypot(vec[0], vec[1]))
-    if length < 1e-6:
-        return Polygon()
-    t_cut = vec / length
-    n1 = np.array([-t_cut[1], t_cut[0]])
-    n2 = -n1
-    probe = min(extend_depth * 0.5, length * 0.45, 12.0)
-    in1 = stroke_poly.contains(Point(float(mid[0] + n1[0] * probe), float(mid[1] + n1[1] * probe)))
-    in2 = stroke_poly.contains(Point(float(mid[0] + n2[0] * probe), float(mid[1] + n2[1] * probe)))
-    if in1 and in2:
-        # Both sides already belong to this stroke — bridge the thin cut seam only.
-        return LineString([tuple(pa), tuple(pb)]).buffer(max(3.0, probe * 0.35), cap_style=2)
-    if not in1 and not in2:
-        return Polygon()
-    in_n = n1 if in1 else n2
-    out_n = -in_n
+    parts: list[list[BaseGeometry]] = [[] for _ in range(count)]
+    cores = []
+    sides: list[list[tuple[int, BaseGeometry]]] = [[] for _ in lines]
+    totals = np.bincount(owners, minlength=count)
+    for face in polygonize(unary_union([ink.boundary, *lines])):
+        if not ink.contains(face.representative_point()):
+            continue
+        if face.boundary.intersection(ink.boundary).length < 1e-7:
+            cores.append(face)
+            continue
+        inside = contains_xy(face, *coords.T)
+        if inside.any():
+            pieces = _split_elbows(face, coords[inside], owners[inside], totals, width, depth)
+        else:
+            c = face.centroid
+            nearest = np.argmin(np.linalg.norm(coords - [c.x, c.y], axis=1))
+            pieces = [(owners[nearest], face)]
+        for idx, part in pieces:
+            parts[idx].append(part)
+        for k, line in enumerate(lines):
+            if face.intersection(line).length > line.length * 0.9:
+                sides[k].append(max(pieces, key=lambda item: item[1].intersection(line).length))
 
-    # Host-vs-stem test: probe just behind the cut, laterally outside [pa, pb].
-    # If the stroke continues laterally past BOTH endpoints, it is the host bar.
-    lat_step = max(6.0, 0.25 * length)
-    p_left = pa + in_n * probe - t_cut * lat_step
-    p_right = pb + in_n * probe + t_cut * lat_step
-    if stroke_poly.contains(Point(float(p_left[0]), float(p_left[1]))) or stroke_poly.contains(
-        Point(float(p_right[0]), float(p_right[1]))
-    ):
-        return Polygon()
+    # Only the ending stroke receives the part of its cap inside the other face.
+    for adj, ext in zip(sides, extensions, strict=True):
+        if len(adj) == 2:
+            (i, f), (j, g) = adj
+            if i == j:
+                continue
+            ef, eg = ext.intersection(f), ext.intersection(g)
+            if ef.area > eg.area:
+                parts[j].append(ef)
+            else:
+                parts[i].append(eg)
 
-    # Slight overlap back into stroke_poly so union has zero hairline seam.
-    back = in_n * 2.5
-    fwd = out_n * extend_depth
-    quad = Polygon(
-        [
-            tuple(pa + back),
-            tuple(pb + back),
-            tuple(pb + fwd),
-            tuple(pa + fwd),
-        ]
-    )
-    return quad.buffer(0) if not quad.is_valid else quad
-
-
-def _bridge_junctions_for_stroke(
-    stroke_branches: list[Branch],
-    junctions: list[Junction],
-    box: tuple[float, float, float, float],
-    scale: float,
-    pad: int,
-) -> BaseGeometry:
-    """Bridge continuing branch pairs (e.g. X/T hosts) across their junction."""
-    br_ids = {b.id for b in stroke_branches}
-    br_map = {b.id: b for b in stroke_branches}
-    pieces: list[BaseGeometry] = []
-    for junc in junctions:
-        for a, b in junc.continuations:
-            ba, ea = junc.incidences[a]
-            bb, eb = junc.incidences[b]
-            if ba in br_ids and bb in br_ids:
-                p_a = px_to_glyph(br_map[ba].endpoint(ea)[None, :], box, scale, pad)[0]
-                p_b = px_to_glyph(br_map[bb].endpoint(eb)[None, :], box, scale, pad)[0]
-                r_a = br_map[ba].end_radius(ea) / scale * 1.04
-                r_b = br_map[bb].end_radius(eb) / scale * 1.04
-                pieces.append(_sweep_strip(p_a, p_b, r_a, r_b))
-    return unary_union(pieces).buffer(0) if pieces else Polygon()
+    # A crossing has an interior face bounded entirely by cuts. Connect
+    # through strokes between their two sections, preserving the full crossing
+    # for each. Confine terminating arms to their own projected caps.
+    merged = unary_union(cores)
+    for core in getattr(merged, "geoms", [merged]):
+        joins: dict[int, list[int]] = {}
+        for k, (line, adj) in enumerate(zip(lines, sides, strict=True)):
+            if len(adj) == 1 and core.intersection(line).length > 0.9 * line.length:
+                joins.setdefault(adj[0][0], []).append(k)
+        filled = []
+        for idx, edges in joins.items():
+            if len(edges) > 1:
+                patch = unary_union([lines[k] for k in edges]).convex_hull
+            else:
+                patch = extensions[edges[0]]
+            patch = patch.intersection(core)
+            filled.append(patch)
+            parts[idx].append(patch)
+        leftover = core.difference(unary_union(filled))
+        if leftover.area > 0:
+            # Assign uncovered corners to the stroke with the longest common edge.
+            for fragment in getattr(leftover, "geoms", [leftover]):
+                if fragment.area > 0:
+                    winner = max(range(count), key=lambda i: sum(p.intersection(fragment).length for p in parts[i]))
+                    parts[winner].append(fragment)
+    return parts
 
 
 # ----------------------------------------- public entry points (guided & free)
@@ -756,12 +831,10 @@ def extract_strokes_unguided(
     scale = raster_size / span
     mask, pad = rasterise_polygon(ink, box, scale)
     edt = ndimage.distance_transform_edt(mask)
-    skel_all = medial_axis(mask)
-    stroke_width = (
-        float(2.0 * np.median(edt[skel_all]) / scale) if skel_all.any() else 60.0
-    )
+    skel_all = medial_axis(mask, rng=0)
+    stroke_width = float(2.0 * np.median(edt[skel_all]) / scale) if skel_all.any() else 60.0
 
-    branches, junctions = extract_skeleton_graph(mask, edt)
+    branches, junctions = extract_skeleton_graph(mask, edt, skeleton=skel_all)
     if not branches:
         c = ink.centroid
         return ExtractionResult(
@@ -798,7 +871,26 @@ def extract_strokes_unguided(
     for junc in junctions:
         for a, b in junc.continuations:
             union(junc.incidences[a][0], junc.incidences[b][0])
-        if join_elbows and junc.kind == "L" and len(junc.incidences) == 2:
+
+    # Measure the whole continuation before deciding whether an end is a hook.
+    lengths = np.zeros(len(branches))
+    for br in branches:
+        lengths[find(br.id)] += br.length
+    lengths = lengths[[find(br.id) for br in branches]]
+    corners = glyph_to_px(np.asarray(list(_corners(ink))), box, scale, pad)
+    for junc in junctions:
+        if junc.kind != "L":
+            continue
+        # A short terminal taper at the end of a long stroke belongs to its
+        # parent even if the serif or hook makes an abrupt turn.
+        tip, body = sorted((branches[i] for i, _ in junc.incidences), key=lambda arm: lengths[arm.id])
+        opposite = tip.end_junction if tip.start_junction == junc.id else tip.start_junction
+        terminal = opposite == -1 or len(junctions[opposite].incidences) <= 1
+        # A pruned third arm can make a T look like a hook. Its two inner
+        # corners still bracket the neck, even on a short overhang.
+        nearby = np.linalg.norm(corners - junc.center, axis=1) < 2 * junc.radius
+        hook = terminal and lengths[tip.id] < min(4 * junc.radius, 0.5 * lengths[body.id]) and nearby.sum() < 2
+        if join_elbows or hook:
             union(junc.incidences[0][0], junc.incidences[1][0])
 
     groups: dict[int, list[Branch]] = {}
@@ -808,7 +900,6 @@ def extract_strokes_unguided(
     return _assemble_overlapping_strokes(
         ink=ink,
         mask=mask,
-        edt=edt,
         stroke_width=stroke_width,
         box=box,
         scale=scale,
@@ -836,16 +927,25 @@ def extract_strokes_guided(
     scale = raster_size / span
     mask, pad = rasterise_polygon(ink, box, scale)
     edt = ndimage.distance_transform_edt(mask)
-    skel_all = medial_axis(mask)
-    stroke_width = (
-        float(2.0 * np.median(edt[skel_all]) / scale) if skel_all.any() else 60.0
-    )
+    skel_all = medial_axis(mask, rng=0)
+    stroke_width = float(2.0 * np.median(edt[skel_all]) / scale) if skel_all.any() else 60.0
 
-    branches, junctions = extract_skeleton_graph(mask, edt)
+    branches, junctions = extract_skeleton_graph(mask, edt, skeleton=skel_all)
     classify_junctions(branches, junctions)
 
-    guide_px = [_resample_polyline(glyph_to_px(g, box, scale, pad), step=1.5) for g in guides]
-    guide_tangs = [_polyline_tangents(g) for g in guide_px]
+    raw_guide_px = [_resample_polyline(glyph_to_px(g, box, scale, pad), step=1.5) for g in guides]
+    raw_guide_tangs = [_polyline_tangents(g) for g in raw_guide_px]
+    # Strip NaN separator rows before building KD-trees while keeping aligned tangents.
+    guide_px: list[np.ndarray] = []
+    guide_tangs: list[np.ndarray] = []
+    for g, t in zip(raw_guide_px, raw_guide_tangs, strict=False):
+        if len(g) == 0:
+            guide_px.append(g)
+            guide_tangs.append(t)
+        else:
+            ok = ~np.isnan(g[:, 0])
+            guide_px.append(g[ok])
+            guide_tangs.append(t[ok])
     valid_guides = [i for i, g in enumerate(guide_px) if len(g) > 0]
     guide_trees = {i: cKDTree(guide_px[i]) for i in valid_guides}
     med_w_px = max(stroke_width * scale, 4.0)
@@ -874,7 +974,6 @@ def extract_strokes_guided(
     return _assemble_overlapping_strokes(
         ink=ink,
         mask=mask,
-        edt=edt,
         stroke_width=stroke_width,
         box=box,
         scale=scale,
@@ -890,7 +989,6 @@ def extract_strokes_guided(
 def _assemble_overlapping_strokes(
     ink: BaseGeometry,
     mask: np.ndarray,
-    edt: np.ndarray,
     stroke_width: float,
     box: tuple[float, float, float, float],
     scale: float,
@@ -903,8 +1001,6 @@ def _assemble_overlapping_strokes(
 ) -> ExtractionResult:
     """Sever ink at notch-pair neck cuts, label clean pieces, then bridge/extend joins."""
     n_strokes = len(stroke_groups)
-    cuts = find_notch_cuts(ink, stroke_width)
-    piece_labels, n_pieces = sever_mask_at_cuts(mask, cuts, box, scale, pad)
 
     # Build a lookup from stroke spines (or guides) to assign each severed piece cleanly.
     seed_pts_list: list[np.ndarray] = []
@@ -917,7 +1013,7 @@ def _assemble_overlapping_strokes(
         else:
             continue
         seed_pts_list.append(pts)
-        seed_owners_list.append(np.full(len(pts), s_idx + 1, dtype=np.int32))
+        seed_owners_list.append(np.full(len(pts), s_idx, dtype=np.int32))
 
     if not seed_pts_list:
         return ExtractionResult([], junctions, branches, 0.0, 0.0, 0.0)
@@ -925,76 +1021,29 @@ def _assemble_overlapping_strokes(
     tree = cKDTree(np.vstack(seed_pts_list))
     owner_arr = np.concatenate(seed_owners_list)
 
-    # Precompute total pixel share per stroke (mirrors lab_donor_strokes.label_neck_cut).
-    all_rr, all_cc = np.nonzero(mask)
-    _, all_near = tree.query(np.column_stack([all_rr, all_cc]).astype(float))
-    whole_counts = np.bincount(owner_arr[all_near], minlength=n_strokes + 1)
+    rr, cc = np.nonzero(mask)
+    pixels = np.column_stack([rr, cc])
+    _, nearest = tree.query(pixels)
+    owners = owner_arr[nearest]
+    coords = px_to_glyph(pixels, box, scale, pad)
+    parts = _vector_parts(ink, coords, owners, n_strokes, stroke_width, stroke_width * overlap_depth_factor)
 
-    piece_seeds = np.zeros(mask.shape, dtype=np.int32)
-    for pid in range(1, n_pieces + 1):
-        rr, cc = np.nonzero(piece_labels == pid)
-        if len(rr) == 0:
-            continue
-        pts = np.column_stack([rr, cc]).astype(float)
-        _, near = tree.query(pts)
-        votes = owner_arr[near]
-        counts = np.bincount(votes, minlength=n_strokes + 1)
-        share = counts / np.maximum(whole_counts, 1)
-        present = [i for i in range(1, n_strokes + 1) if share[i] >= 0.30]
-        if len(present) <= 1:
-            winner = present[0] if present else int(np.argmax(counts[1:]) + 1)
-            piece_seeds[rr, cc] = winner
-        else:
-            # Multiple strokes still share this un-cut piece: split within the piece.
-            sub_pts = []
-            sub_own = []
-            for s1 in present:
-                idx0 = s1 - 1
-                sp = (
-                    guide_px[idx0]
-                    if (guide_px is not None and len(guide_px[idx0]) > 0)
-                    else np.vstack([b.coords for b in stroke_groups[idx0]])
+    if guide_px is None:
+        # A pruned skeleton may leave an isolated tip in the same undivided
+        # face as its parent. Keep its spine with the stroke owning that face.
+        for idx, group in enumerate(stroke_groups):
+            if not parts[idx]:
+                point = Point(px_to_glyph(group[0].coords[:1], box, scale, pad)[0])
+                owner = min(
+                    (i for i, p in enumerate(parts) if p), key=lambda i: min(p.distance(point) for p in parts[i])
                 )
-                sub_pts.append(sp)
-                sub_own.append(np.full(len(sp), s1, dtype=np.int32))
-            _, pick = cKDTree(np.vstack(sub_pts)).query(pts)
-            piece_seeds[rr, cc] = np.concatenate(sub_own)[pick]
+                stroke_groups[owner].extend(group)
 
-    # Grow labels across the 3-px cut lines back to the full mask.
-    _, (nr, nc) = ndimage.distance_transform_edt(piece_seeds == 0, return_indices=True)
-    base_labels = piece_seeds[nr, nc]
-    base_labels[~mask] = 0
-
-    # Step 1: exact disjoint clean-cut base polygon per stroke.
-    base_polys: list[BaseGeometry] = []
-    for s_idx in range(n_strokes):
-        poly = mask_to_polygon(base_labels == (s_idx + 1), box, scale, pad)
-        if not poly.is_empty:
-            poly = poly.buffer(1.2 / scale, join_style=2).intersection(ink).buffer(0)
-        base_polys.append(poly)
-
-    # Step 2: add overlapping extensions across severed notch cuts + junction bridges!
-    extend_depth = overlap_depth_factor * stroke_width
     strokes: list[ReconstructedStroke] = []
     for s_idx, group in enumerate(stroke_groups):
-        poly = base_polys[s_idx]
-        additions: list[BaseGeometry] = []
-        if not poly.is_empty:
-            additions.append(poly)
-            # Extend across every notch cut touching this stroke's boundary.
-            for pa, pb in cuts:
-                cut_line = LineString([tuple(pa), tuple(pb)])
-                if poly.distance(cut_line) <= max(4.0, 0.12 * stroke_width):
-                    ext = _extend_across_cut(pa, pb, poly, extend_depth)
-                    if not ext.is_empty:
-                        additions.append(ext)
-        # Also bridge continuing branches across crossings (X/T hosts).
-        bridge = _bridge_junctions_for_stroke(group, junctions, box, scale, pad)
-        if not bridge.is_empty:
-            additions.append(bridge)
-
-        combined = unary_union(additions).buffer(0) if additions else Polygon()
-        clipped = combined.intersection(ink).buffer(0) if not combined.is_empty else Polygon()
+        if guide_px is None and not parts[s_idx]:
+            continue
+        clipped = unary_union(parts[s_idx]).buffer(0)
 
         if group:
             all_rc = np.vstack([b.coords for b in group])
@@ -1009,7 +1058,7 @@ def _assemble_overlapping_strokes(
 
         strokes.append(
             ReconstructedStroke(
-                index=s_idx,
+                index=len(strokes),
                 polygon=clipped,
                 spine=spine_xy,
                 widths=all_w,

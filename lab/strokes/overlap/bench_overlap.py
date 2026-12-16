@@ -262,19 +262,45 @@ def cmds_to_polygon(contours: list[list[list[Any]]]) -> BaseGeometry:
 
 
 def centerline_of_polygon(poly: BaseGeometry, raster_size: int = 160) -> np.ndarray:
-    """Extract medial-axis sample points of a single stroke polygon (glyph coords)."""
+    """Extract ordered connected medial-axis chains of a stroke polygon (glyph coords).
+
+    Traces 8-connected skeleton chains rather than returning raw row-major pixels,
+    so multi-sided contours (e.g. Noto Sans 口/日/田) never create false chords
+    across empty counters when resampled.
+    """
     if poly.is_empty or poly.area <= 0:
         return np.zeros((0, 2), dtype=float)
     box = poly.bounds
     span = max(box[2] - box[0], box[3] - box[1], 1e-3)
     scale = raster_size / span
     mask, pad = oc.rasterise_polygon(poly, box, scale)
-    skel = medial_axis(mask)
+    skel = medial_axis(mask, rng=0)
     rr, cc = np.nonzero(skel)
     if len(rr) == 0:
         c = poly.centroid
         return np.array([[c.x, c.y]])
-    return oc.px_to_glyph(np.column_stack([rr, cc]).astype(float), box, scale, pad)
+    px_set = set(zip(rr.tolist(), cc.tolist(), strict=False))
+    visited: set[tuple[int, int]] = set()
+    ordered: list[np.ndarray] = []
+    endpoints = [
+        (r, c)
+        for r, c in px_set
+        if sum(
+            1
+            for dr in (-1, 0, 1)
+            for dc in (-1, 0, 1)
+            if (dr != 0 or dc != 0) and (r + dr, c + dc) in px_set
+        )
+        <= 1
+    ]
+    for start in endpoints + list(px_set):
+        if start in visited:
+            continue
+        chain = oc._trace_chain(start, px_set, visited)
+        if ordered:
+            ordered.append(np.array([[np.nan, np.nan]]))
+        ordered.append(oc.px_to_glyph(np.asarray(chain, dtype=float), box, scale, pad))
+    return np.vstack(ordered) if ordered else np.zeros((0, 2), dtype=float)
 
 
 def disjoint_baseline(ink: BaseGeometry, guides: list[np.ndarray], raster_size: int = 384) -> list[BaseGeometry]:
@@ -291,7 +317,10 @@ def disjoint_baseline(ink: BaseGeometry, guides: list[np.ndarray], raster_size: 
     rr, cc = np.nonzero(mask)
     px = np.column_stack([rr, cc]).astype(float)
 
-    g_px = [oc._resample_polyline(oc.glyph_to_px(g, box, scale, pad), step=1.5) for g in guides]
+    g_px = []
+    for g in guides:
+        rs = oc._resample_polyline(oc.glyph_to_px(g, box, scale, pad), step=1.5)
+        g_px.append(rs[~np.isnan(rs[:, 0])] if len(rs) else rs)
     all_pts = np.vstack([g for g in g_px if len(g) > 0])
     owners = np.concatenate([np.full(len(g), i + 1, dtype=np.int32) for i, g in enumerate(g_px) if len(g) > 0])
     _, nearest = cKDTree(all_pts).query(px)
@@ -355,11 +384,11 @@ def render_svg_panel(
         col = STROKE_COLORS[idx % len(STROKE_COLORS)]
         elems.append(
             f'<path d="{poly_to_svg_d(poly)}" fill="{col}" fill-rule="evenodd" '
-            f'fill-opacity="{alpha:.2f}" stroke="{col}" stroke-width="2" stroke-opacity="0.9"/>'
+            f'fill-opacity="{alpha:.2f}" />'
         )
     return (
         f'<svg viewBox="{viewbox}" width="{size}" height="{size}" '
-        f'style="background:#fff;border:1px solid #d1d5db;border-radius:6px">'
+        'class="glyph">'
         + "".join(elems)
         + "</svg>"
     )
@@ -440,6 +469,9 @@ def run_benchmark_donors(font_dir: Path) -> tuple[dict[str, Any], list[dict[str,
         gt_groups: list[list[BaseGeometry]] = [[], [], []]
         for c in shan_contours:
             c_line = centerline_of_polygon(c, raster_size=96)
+            c_line = c_line[~np.isnan(c_line[:, 0])] if len(c_line) else c_line
+            if len(c_line) == 0:
+                continue
             best_g = min(
                 range(3),
                 key=lambda gi: float(
@@ -483,20 +515,22 @@ def run_benchmark_donors(font_dir: Path) -> tuple[dict[str, Any], list[dict[str,
         if g_metrics["mean_deletion_iou"] > nc["mean_deletion_iou"]:
             wins_vs_neckcut_del += 1
 
-        if len(visuals) < 8:
-            vb = tight_viewbox(shan_ink, pad=30.0)
-            visuals.append(
-                {
-                    "char": ch,
-                    "gt_svg": render_svg_panel(gt_strokes, viewbox=vb),
-                    "neckcut_svg": render_svg_panel(shan_by_method["neckcut"], viewbox=vb),
-                    "overlap_svg": render_svg_panel([s.polygon for s in res_guided.strokes], viewbox=vb),
-                    "neckcut_iou": nc["mean_stroke_iou"],
-                    "neckcut_del": nc["mean_deletion_iou"],
-                    "overlap_iou": g_metrics["mean_stroke_iou"],
-                    "overlap_del": g_metrics["mean_deletion_iou"],
-                }
-            )
+        vb = tight_viewbox(shan_ink, pad=30.0)
+        visuals.append(
+            {
+                "char": ch,
+                "gt_svg": render_svg_panel(gt_strokes, viewbox=vb),
+                "neckcut_svg": render_svg_panel(shan_by_method["neckcut"], viewbox=vb),
+                "overlap_svg": render_svg_panel([s.polygon for s in res_guided.strokes], viewbox=vb),
+                "neckcut_iou": nc["mean_stroke_iou"],
+                "neckcut_del": nc["mean_deletion_iou"],
+                "unguided_svg": render_svg_panel([s.polygon for s in res_unguided.strokes], viewbox=vb),
+                "unguided_iou": u_metrics["mean_stroke_iou"],
+                "unguided_del": u_metrics["mean_deletion_iou"],
+                "overlap_iou": g_metrics["mean_stroke_iou"],
+                "overlap_del": g_metrics["mean_deletion_iou"],
+            }
+        )
 
     summary = {}
     for mk, rows in scores.items():
@@ -643,9 +677,8 @@ def run_benchmark_static_pig(font_dir: Path) -> tuple[list[dict[str, Any]], list
         res_g = oc.extract_strokes_guided(ink, fitted_guides, raster_size=384)
         res_u = oc.extract_strokes_unguided(ink, raster_size=384, join_elbows=False)
 
-        # Subtract the middle ㇒ stroke by taking the union of surviving overlapping strokes!
-        surviving = [s.polygon for i, s in enumerate(res_g.strokes) if i != mid_sweep_idx and not s.polygon.is_empty]
-        subtracted = unary_union(surviving).buffer(0) if surviving else Polygon()
+        # Render the exact surviving union, including any disconnected fragments.
+        subtracted = unary_union([s.polygon for s in res_g.strokes if s.index != mid_sweep_idx])
 
         summary.append(
             {
@@ -692,88 +725,106 @@ def write_html_report(
     for mk, vals in donor_summary.items():
         if mk == "_meta":
             continue
-        hi = ' style="background:#ecfdf5;font-weight:600"' if mk.startswith("overlap") else ""
+        hi = ' class="highlight"' if mk.startswith("overlap") else ""
         donor_rows += (
             f"<tr{hi}><td>{html.escape(mk)}</td><td>{vals['n']}</td>"
             f"<td>{vals['mean_stroke_iou']:.4f}</td><td>{vals['mean_deletion_iou']:.4f}</td>"
             f"<td>{vals['union_fidelity']:.4f}</td><td>{vals['overlap_ratio']:.4f}</td></tr>"
         )
 
-    donor_cards = ""
-    for v in donor_visuals:
-        nc_lbl = f"Neckcut ({v['neckcut_iou']:.3f} / del {v['neckcut_del']:.3f})"
-        ov_lbl = f"Overlap ({v['overlap_iou']:.3f} / del {v['overlap_del']:.3f})"
-        donor_cards += (
-            f'<div class="card"><h4>{v["char"]} (山)</h4>'
-            f'<div class="row">'
-            f'<div><div class="lbl">Noto GT</div>{v["gt_svg"]}</div>'
-            f'<div><div class="lbl">{nc_lbl}</div>{v["neckcut_svg"]}</div>'
-            f'<div><div class="lbl">{ov_lbl}</div>{v["overlap_svg"]}</div>'
-            f"</div></div>"
+    def panel(label: str, svg: str, scores: str = "") -> str:
+        return f'<div><div class="lbl">{label}</div>{svg}<div class="score">{scores}</div></div>'
+
+    def scored(label: str, v: dict, metrics: dict, key: str) -> str:
+        scores = f"{metrics[key + '_iou']:.4f} / {metrics[key + '_del']:.4f}"
+        return panel(label, v[key + "_svg"], scores)
+
+    def card(title: str, *panels: str) -> str:
+        return (
+            f'<article class="card"><h3>{html.escape(title)}</h3>'
+            f'<div class="row">{"".join(panels)}</div></article>'
         )
 
+    donor_cards = "".join(
+        card(
+            f"{v['char']} · 山",
+            panel("Noto contours", v["gt_svg"]),
+            scored("Neckcut", v, v, "neckcut"),
+            scored("Guided", v, v, "overlap"),
+            scored("Unguided", v, v, "unguided"),
+        )
+        for v in donor_visuals
+    )
     noto_cards = ""
     for v in noto_visuals:
         r = v["row"]
-        d_lbl = f"Disjoint ({r['disjoint_iou']:.3f} / del {r['disjoint_del']:.3f})"
-        g_lbl = f"Overlap guided ({r['guided_iou']:.3f} / del {r['guided_del']:.3f})"
-        u_lbl = f"Overlap unguided ({r['unguided_count']}s, {r['unguided_iou']:.3f})"
-        noto_cards += (
-            f'<div class="card"><h4>{html.escape(v["face"])} — {v["char"]} ({r["gt_count"]} contours)</h4>'
-            f'<div class="row">'
-            f'<div><div class="lbl">Original contours</div>{v["gt_svg"]}</div>'
-            f'<div><div class="lbl">{d_lbl}</div>{v["disjoint_svg"]}</div>'
-            f'<div><div class="lbl">{g_lbl}</div>{v["guided_svg"]}</div>'
-            f'<div><div class="lbl">{u_lbl}</div>{v["unguided_svg"]}</div>'
-            f"</div></div>"
+        noto_cards += card(
+            f"{v['face']} · {v['char']} · {r['gt_count']} contours",
+            panel("Original", v["gt_svg"]),
+            scored("Disjoint", v, r, "disjoint"),
+            scored("Guided", v, r, "guided"),
+            scored(f"Unguided · {r['unguided_count']}", v, r, "unguided"),
         )
 
-    pig_cards = ""
-    for v in pig_visuals:
-        pig_cards += (
-            f'<div class="card"><h4>{html.escape(v["face"])} — 豕 ({v["raw_contours"]} raw contours)</h4>'
-            f'<div class="row">'
-            f'<div><div class="lbl">Original</div>{v["orig_svg"]}</div>'
-            f'<div><div class="lbl">Overlap guided</div>{v["guided_svg"]}</div>'
-            f'<div><div class="lbl">Overlap unguided</div>{v["unguided_svg"]}</div>'
-            f'<div><div class="lbl">㇯ − middle ㇒ (−{v["removed_pct"]:.1f}%)</div>{v["sub_svg"]}</div>'
-            f"</div></div>"
+    pig_cards = "".join(
+        card(
+            f"{v['face']} · 豕 · {v['raw_contours']} raw contour{'s' if v['raw_contours'] != 1 else ''}",
+            panel("Original", v["orig_svg"]),
+            panel("Guided", v["guided_svg"]),
+            panel("Unguided", v["unguided_svg"]),
+            panel("Subtract middle ㇒", v["sub_svg"], f"−{v['removed_pct']:.2f}%"),
         )
+        for v in pig_visuals
+    )
 
     meta = donor_summary["_meta"]
     wins_s = f"{meta['wins_vs_neckcut_stroke']}/{meta['evaluated']}"
     wins_d = f"{meta['wins_vs_neckcut_del']}/{meta['evaluated']}"
     doc = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Overlapping Stroke Reconstruction Lab</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-body {{ font-family: system-ui, sans-serif; max-width: 1280px; margin: 24px auto;
-       padding: 0 20px; color: #111827; background: #f9fafb; }}
-h1, h2 {{ margin-top: 28px; }}
-table {{ border-collapse: collapse; width: 100%; background: #fff; margin: 12px 0 24px; }}
-th, td {{ border: 1px solid #e5e7eb; padding: 8px 10px; text-align: left; font-size: 14px; }}
-th {{ background: #f3f4f6; }}
-.grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 16px; }}
-.card {{ background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px; }}
-.card h4 {{ margin: 0 0 8px; font-size: 15px; }}
-.row {{ display: flex; gap: 10px; flex-wrap: wrap; }}
-.lbl {{ font-size: 11px; color: #4b5563; margin-bottom: 3px; }}
+:root {{ color-scheme: light dark; --page:#f7f8fa; --ink:#182333; --muted:#475569;
+        --line:#d9dfe6; --card:#fff; --highlight:#e3f6ed; }}
+@media (prefers-color-scheme: dark) {{
+  :root {{ --page:#10151c; --ink:#ecf1fa; --muted:#c3ccdb; --line:#364253;
+           --card:#1a2330; --highlight:#173931; }}
+}}
+body {{ font: 15px/1.45 system-ui, "Noto Sans CJK JP", "Noto Sans CJK SC", sans-serif;
+       max-width: 1320px; margin: 24px auto; padding: 0 16px;
+       color: var(--ink); background: var(--page); font-variant-numeric: tabular-nums; }}
+h1 {{ font-size:clamp(22px,3vw,32px); }}
+h2 {{ margin:32px 0 12px; font-size:21px; }}
+.table {{ overflow:auto; margin:12px 0 24px; }}
+table {{ border-collapse: collapse; width: 100%; background:var(--card); }}
+th, td {{ border:1px solid var(--line); padding:7px 10px; text-align:right; font-size:14px; }}
+th:first-child, td:first-child {{ text-align:left; }}
+.highlight {{ background:var(--highlight); font-weight:600; }}
+.grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(min(540px,100%),1fr)); gap:16px; }}
+.card {{ background:var(--card); border:1px solid var(--line); border-radius:10px;
+         padding:12px; min-width:0; }}
+h3 {{ margin:0 0 10px; font-size:15px; }}
+.row {{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }}
+.lbl,.score {{ font-size:12px; color:var(--muted); text-align:center; }}
+.glyph {{ display:block; background:#fff; border:1px solid var(--line); border-radius:5px;
+          box-sizing:border-box; width:100%; height:auto; margin:5px 0; }}
+@media(max-width:560px) {{ .row {{ grid-template-columns:repeat(2,minmax(0,1fr)); }} }}
 </style></head><body>
-<h1>Clean-Room Overlapping Stroke Reconstruction (Lab Method 9)</h1>
-<p>Semi-transparent fills show shared ink preserved across X, T, L, and Y junctions.</p>
-
-<h2>1. 25 Archived 山 Donors (vs 8 Disjoint Methods)</h2>
-<p>Wins vs <code>neckcut</code>: <b>{wins_s}</b> stroke IoU, <b>{wins_d}</b> deletion IoU.</p>
-<table><thead><tr>
-<th>Method</th><th>N</th><th>Mean Stroke IoU</th><th>Mean Deletion IoU</th>
-<th>Union Fidelity</th><th>Overlap Ratio</th>
+<h1>Overlapping stroke reconstruction · Method 9</h1>
+<p>Stroke IoU / deletion IoU</p>
+<h2 id="donors">1. Archived 山 donors · {meta['evaluated']}</h2>
+<p>Wins vs neckcut · <b>{wins_s}</b> stroke IoU · <b>{wins_d}</b> deletion IoU</p>
+<div class="table"><table><thead><tr>
+<th>Method</th><th>N</th><th>Mean stroke IoU</th><th>Mean deletion IoU</th>
+<th>Union fidelity</th><th>Overlap ratio</th>
 </tr></thead>
-<tbody>{donor_rows}</tbody></table>
+<tbody>{donor_rows}</tbody></table></div>
 <div class="grid">{donor_cards}</div>
 
-<h2>2. Artificially Unioned Noto Sans &amp; Noto Serif (十 土 木 大 口 日 田 永 豕)</h2>
+<h2 id="noto">2. Fused Noto Sans &amp; Serif contours</h2>
 <div class="grid">{noto_cards}</div>
 
-<h2>3. Real Fused 豕 Across Static Styles (㇯ Middle ㇒ Subtraction)</h2>
+<h2 id="static">3. Static 豕 · Subtract middle ㇒</h2>
 <div class="grid">{pig_cards}</div>
 </body></html>"""
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -786,7 +837,7 @@ def main() -> None:
     parser.add_argument("--out-dir", type=Path, default=ROOT / "output")
     args = parser.parse_args()
 
-    print(f"Using fonts from: {args.font_dir}")
+    print(f"Using fonts from {str(args.font_dir).replace(str(Path.home()), '~')}")
     donor_summary, donor_visuals = run_benchmark_donors(args.font_dir)
     noto_summary, noto_visuals = run_benchmark_fused_noto(args.font_dir)
     pig_summary, pig_visuals = run_benchmark_static_pig(args.font_dir)

@@ -40,14 +40,21 @@ using only `shapely`, `scipy`, `scikit-image`, `numpy`, and `pillow` (no GPL cod
 
 | File | What it is |
 |---|---|
-| `overlap_cut.py` | Notch-pair neck cuts + medial-axis junction graph (X/T/L/Y) + host-vs-stem overlapping bridge reconstruction (`extract_strokes_guided` and `extract_strokes_unguided`), plus strict 1-to-1 Hungarian stroke & deletion IoU metrics. |
+| `overlap_cut.py` | Vector neck cuts, medial-axis branch pairing, tangent-matched host edges and shared crossing polygons (`extract_strokes_guided` and `extract_strokes_unguided`), plus strict 1-to-1 Hungarian stroke & deletion IoU metrics. |
 | `bench_overlap.py` | Benchmarks against all 8 archived methods on the 25 山 donors, artificially unioned Noto Sans/Serif (`十 土 木 大 口 日 田 永 豕`), and real fused `豕` across static styles (Fangsong, Kai, WenKai, Woodblock, Plangothic), writing JSON + SVG comparison HTML. |
-| `test_overlap_cut.py` | Unit tests on synthetic `+`, `T`, and `山` geometries. |
+| `test_overlap_cut.py` | Tests for straight and curved joins, branch pairing, hooks, counters and stroke deletion. |
 
-On the 25 archived 山 donors, `overlap_guided` beats `neckcut` in 25/25 donors (mean stroke IoU
-0.9793 vs 0.9414; deletion IoU 0.9845 vs 0.9635; union fidelity 1.0000). On artificially unioned
-Noto Sans/Serif (`十 土 木 大 口 日 田 永 豕`), mean stroke IoU reaches 0.9319 (del 0.9772) in Sans
-and 0.9603 (del 0.9872) in Serif.
+Guided reconstruction scores higher than `neckcut` on stroke and deletion IoU for all 25 archived
+山 donors. Union fidelity is 1.0000 across the three suites.
+
+| Suite | Guided stroke IoU | Guided deletion IoU | Unguided stroke IoU | Unguided deletion IoU |
+|---|---:|---:|---:|---:|
+| 25 山 donors | 0.9834 | 0.9871 | 0.7000 | 0.8998 |
+| Noto Sans CJK JP 400 | 0.9869 | 0.9956 | 0.8074 | 0.9292 |
+| Noto Serif CJK JP 400 | 0.9890 | 0.9978 | 0.8973 | 0.9821 |
+
+The five static 豕 faces have no separate reference strokes. Their subtraction panels show the
+union of the surviving guided strokes, with removed area measured against the original ink.
 
 ## Elsewhere
 
