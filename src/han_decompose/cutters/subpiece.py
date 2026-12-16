@@ -18,7 +18,7 @@ import pathops
 from fontTools.pens.recordingPen import RecordingPen
 
 from .. import geometry as G
-from ..outline import Contour, commands
+from ..outline import Contour, Q, commands
 from ..pieces import pieces_of
 
 #: Minimum reflex turn angle (radians) to qualify as a concave notch.
@@ -471,6 +471,23 @@ def split_at_chord(
                 except pathops.PathOpsError:
                     pass
 
+    # Verify watertight reconstruction: no filled counters, no lost ink, and no overlapping parts.
+    orig_area = abs(piece.area)
+    tol = max(0.015 * orig_area, G.EPS_AREA)
+    sum_area = sum(abs(p.area) for p in parts)
+    if abs(sum_area - orig_area) > tol:
+        return None
+    try:
+        reconstructed = G.union_of(parts)
+        if abs(abs(reconstructed.area) - orig_area) > tol:
+            return None
+        xor = pathops.op(reconstructed, piece, pathops.PathOp.XOR)
+        xor.simplify()
+        if abs(xor.area) > max(0.02 * orig_area, G.EPS_AREA):
+            return None
+    except pathops.PathOpsError:
+        return None
+
     return sorted(parts, key=G.piece_order)
 
 
@@ -499,7 +516,47 @@ def subpiece_candidates(
 
 
 def path_to_contours(path: G.Path) -> list[Contour]:
-    """Serialize a `pathops.Path` on the 1000-unit em to Schema 2.0 `[commands, points]` contours."""
+    """Serialize a `pathops.Path` on the 1000-unit em to Schema 2.0 `[commands, points]` contours
+    quantized in hundredths of a unit (`Q = 100`)."""
     pen = RecordingPen()
     path.draw(pen)
-    return commands(pen.value, 1.0)
+    return commands(pen.value, float(Q))
+
+
+def contours_to_path(contours: Sequence[Sequence[object]]) -> G.Path:
+    """Reconstruct a `pathops.Path` on the 1000-unit em from Schema 2.0 `[commands, points]`."""
+    import re
+
+    path = pathops.Path()
+    pen = path.getPen()
+    token_re = re.compile(r"M|L|C|Q([1-9][0-9]*)(\*?)")
+    scale = 1.0 / Q
+    for contour in contours:
+        cmd_str = str(contour[0])
+        raw_pts = contour[1]
+        assert isinstance(raw_pts, Sequence)
+        pts = [(float(raw_pts[i]) * scale, float(raw_pts[i + 1]) * scale) for i in range(0, len(raw_pts), 2)]
+        cursor = 0
+        for match in token_re.finditer(cmd_str):
+            tok = match.group(0)
+            if tok == "M":
+                pen.moveTo(pts[cursor])
+                cursor += 1
+            elif tok == "L":
+                pen.lineTo(pts[cursor])
+                cursor += 1
+            elif tok == "C":
+                pen.curveTo(pts[cursor], pts[cursor + 1], pts[cursor + 2])
+                cursor += 3
+            else:
+                count = int(match.group(1))
+                off_only = match.group(2) == "*"
+                group = pts[cursor : cursor + count]
+                cursor += count
+                if off_only:
+                    pen.qCurveTo(*group, None)
+                else:
+                    pen.qCurveTo(*group)
+        pen.closePath()
+    path.simplify()
+    return path

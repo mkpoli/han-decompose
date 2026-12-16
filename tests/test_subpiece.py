@@ -118,6 +118,11 @@ def test_deal_subpiece_recovers_fused_synthetic_gu_and_validates_schema(outlines
     assert len(row["cuts"]) == 2
     assert all("outline" in cut and len(cut["outline"]) >= 1 for cut in row["cuts"])
 
+    # Synthetic outlines are quantized at Q=100, so cut boxes sit on the 1000-unit em (not 1/100th).
+    assert row["cuts"][0]["box"][2] - row["cuts"][0]["box"][0] > 400.0
+    assert row["cuts"][1]["box"][2] - row["cuts"][1]["box"][0] > 300.0
+    assert row["cuts"][0]["sig"] != row["cuts"][1]["sig"]
+
     # Validate against Schema 2.0 with the synthetic outline file.
     outlines_file: Json = {**outlines, "glyphs": {"U+53E4": fused_glyph.record()}}
     cuts_file: Json = {
@@ -134,10 +139,20 @@ def test_deal_subpiece_recovers_fused_synthetic_gu_and_validates_schema(outlines
     bad_file: Json = {**cuts_file, "readings": [{**row, "cuts": [bad_cut, row["cuts"][1]]}]}
     assert any("the outline spans" in msg for msg in problems("cuts", bad_file, outlines_file))
 
+    # Duplicate sibling synthetic outlines sharing contours are rejected.
+    dup_cut = {**row["cuts"][1], "outline": row["cuts"][0]["outline"], "box": row["cuts"][0]["box"]}
+    dup_file: Json = {**cuts_file, "readings": [{**row, "cuts": [row["cuts"][0], dup_cut]}]}
+    assert any("overlaps sibling" in msg for msg in problems("cuts", dup_file, outlines_file))
+
+    # Synthetic outlines are rejected on ordinary piece-grain readings.
+    piece_row = {**row, "method": {**row["method"], "grain": "piece"}}
+    piece_file: Json = {**cuts_file, "readings": [piece_row]}
+    assert any("only allowed in a subpiece reading" in msg for msg in problems("cuts", piece_file, outlines_file))
+
 
 def test_deal_subpiece_recovers_real_fused_noto_gu() -> None:
     """Real Noto Sans CJK JP `古` (U+53E4) is a single fused piece in piece-grain; `allow_subpiece`
-    splits it cleanly into 十 and 口 with a valid Schema 2.0 reading."""
+    splits it cleanly into 十 and 口 with a valid Schema 2.0 reading and exact ink conservation."""
     table = _cached_table()
     drawing = Drawing(pinned_face(FONT))
     glyph = drawing.glyph("U+53E4")
@@ -146,9 +161,17 @@ def test_deal_subpiece_recovers_real_fused_noto_gu() -> None:
     if len(glyph.pieces) >= 2:
         pytest.skip("This font does not fuse 古 into a single piece.")
 
+    # Every returned sub-piece candidate preserves original ink area (no filled counters).
+    orig_area = abs(glyph.pieces[0].area)
+    for cand in subpiece.subpiece_candidates(glyph.pieces[0], max_splits=6):
+        assert abs(sum(abs(p.area) for p in cand.parts) - orig_area) <= max(0.015 * orig_area, G.EPS_AREA)
+
     rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=True)
     assert len(rows) == 1
     assert rows[0]["method"]["grain"] == "subpiece"
     assert rows[0]["complete"] is True
     assert [c["class"] for c in rows[0]["cuts"]] == ["u:5341", "u:53E3"]
     assert all("outline" in c for c in rows[0]["cuts"])
+    # Ten (十) spans most of the em width (~895u), not 1/100th scale.
+    shi_box = rows[0]["cuts"][0]["box"]
+    assert shi_box[2] - shi_box[0] > 500.0

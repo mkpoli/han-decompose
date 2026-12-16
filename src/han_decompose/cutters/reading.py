@@ -101,7 +101,7 @@ def cut(
         parent = parent.children[index]
     out: Json = {
         "id": I.cut_id(I.glyph_id(glyph.font, glyph.selector), [*layer.steps, I.step(layer.text, method, local)]),
-        "sig": I.sig(component, indices),
+        "sig": I.sig(component, indices, outline=outline),
         "path": list(local),
         "place": place(parent.operator or "", local[-1]) if local else "",
         "class": component,

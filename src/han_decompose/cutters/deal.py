@@ -25,6 +25,7 @@ from ..descriptions import Description
 from ..ids import Node, leaves, walk
 from ..pieces import Drawing, Glyph
 from ..schema import Json
+from ..schema import box as contour_box
 from . import reading, subpiece
 
 #: Cells across the square a shape is fingerprinted on, and samples per cell.
@@ -662,6 +663,38 @@ def _read_with_cutter(
     paths = {id(node): path for path, node in walk(root)}
     groups = {paths[id(node)]: group for node, group in hands}
     held = {path: cutter.contours_of(group) for path, group in groups.items()}
+    cut_outlines: dict[tuple[int, ...], list[list[object]] | None] = {
+        path: (
+            [
+                [letters, points]
+                for letters, points in subpiece.path_to_contours(
+                    G.union_of([cutter.pieces[i] for i in group])
+                )
+            ]
+            if cutter.has_synthetic(group)
+            else None
+        )
+        for path, group in groups.items()
+    }
+    cut_boxes: dict[tuple[int, ...], list[float]] = {}
+    for path in groups:
+        co = cut_outlines[path]
+        cut_boxes[path] = (
+            contour_box(co, range(len(co))) if co is not None else contour_box(glyph.contours, held[path])
+        )
+
+    def _frame_for(path: tuple[int, ...]) -> list[float]:
+        siblings = [other for other in groups if other[: len(path) - 1] == path[:-1]]
+        if any(cut_outlines.get(other) is not None for other in siblings):
+            boxes = [cut_boxes[other] for other in siblings]
+            return [
+                min(b[0] for b in boxes),
+                min(b[1] for b in boxes),
+                max(b[2] for b in boxes),
+                max(b[3] for b in boxes),
+            ]
+        return reading.frame(glyph, [held[other] for other in siblings])
+
     cuts = []
     for node, group in hands:
         path = paths[id(node)]
@@ -672,8 +705,7 @@ def _read_with_cutter(
         )
         more: Json = {"area": reading.number(area, 2)}
         if path:
-            under = [indices for other, indices in held.items() if other[: len(path) - 1] == path[:-1]]
-            more["frame"] = reading.frame(glyph, under)
+            more["frame"] = _frame_for(path)
         checks: Json = {}
         calibrated: str | Literal[False] = False
         mark = cutter.agreement(node, group)
@@ -711,8 +743,7 @@ def _read_with_cutter(
                 else sum(abs(cutter.pieces[index].area) for index in units)
             )
             more = {"area": reading.number(area, 2)}
-            under = [indices for other, indices in held.items() if other[: len(path) - 1] == path[:-1]]
-            more["frame"] = reading.frame(glyph, under)
+            more["frame"] = _frame_for(path)
             cut_outline = (
                 subpiece.path_to_contours(G.union_of([cutter.pieces[index] for index in units]))
                 if cutter.has_synthetic(units)
@@ -769,7 +800,7 @@ def _read_subpiece(
     if not glyph.tiles:
         raise Skipped("does-not-tile", "the pieces do not add up to the glyph the font draws")
     need = len(leaves(root))
-    best_score = -1.0
+    best_rank: tuple[bool, float] = (False, -1.0)
     best_rows: list[Json] | None = None
     # Try splitting the largest pieces first, since fused components reside in them.
     order = sorted(range(len(glyph.pieces)), key=lambda i: -abs(glyph.pieces[i].area))
@@ -813,10 +844,12 @@ def _read_subpiece(
                 )
             except Skipped:
                 continue
+            all_accepted = all(bool(r.get("chosen", False)) for r in rows)
             ev = rows[0].get("evidence") or {}
             score = float(ev.get("redrawn", ev.get("likeness", 0.0)))
-            if score > best_score:
-                best_score = score
+            rank = (all_accepted, score)
+            if rank > best_rank:
+                best_rank = rank
                 best_rows = rows
     if best_rows is None:
         raise Skipped("too-few-pieces", "no sub-piece neck cut yielded a valid reading")

@@ -241,12 +241,24 @@ def split_cut_id(cut: str) -> tuple[str, list[str]]:
     return match["glyph"], match["steps"][1:].split("~")
 
 
-def sig(component: str, contours: Iterable[int]) -> str:
+def sig(
+    component: str,
+    contours: Iterable[int],
+    outline: Sequence[Sequence[object]] | None = None,
+) -> str:
     """The signature of a cut: the hash of its class reference and its contour indices,
-    ascending, in decimal, all joined by single spaces. A verdict binds to a cut identifier and this
-    signature together."""
+    ascending, in decimal, all joined by single spaces (plus canonical synthetic outline geometry
+    when present). A verdict binds to a cut identifier and this signature together."""
     split_component(component)
     indices = sorted(set(contours))
     if not indices or indices[0] < 0:
         raise ValueError("A contour set holds at least one index, none negative.")
-    return h8(" ".join([component, *map(str, indices)]))
+    base = " ".join([component, *map(str, indices)])
+    if outline is not None:
+        geom = ";".join(
+            f"{c[0]}:{','.join(map(str, c[1]))}"
+            for c in outline
+            if isinstance(c[1], Sequence)
+        )
+        return h8(f"{base}|{geom}")
+    return h8(base)

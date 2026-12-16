@@ -159,9 +159,11 @@ def cut_problems(cuts: Json, outlines: Json | None = None) -> list[str]:
         layers.setdefault((reading["glyph"], tuple(reading["layer"])), []).append(reading)
     chosen: dict[tuple[str, tuple[str, ...], str], list[tuple[bool, bool]]] = {}
     held: dict[str, set[int]] = {}
+    held_outline: dict[str, list[Any] | None] = {}
     for reading in cuts["readings"]:
         for cut in reading["cuts"]:
             held[cut["id"]] = set(cut["contours"])
+            held_outline[cut["id"]] = cut.get("outline")
     for reading in cuts["readings"]:
         glyph, layer = reading["glyph"], tuple(reading["layer"])
         glyph_font, selector = I.split_glyph_id(glyph)
@@ -198,7 +200,8 @@ def cut_problems(cuts: Json, outlines: Json | None = None) -> list[str]:
             universe = set(range(len(drawn["contours"])))
         seen: dict[tuple[int, ...], set[int]] = {}
         subpiece = reading["method"]["grain"] == "subpiece"
-        seen_outlines: dict[tuple[int, ...], bool] = {}
+        seen_outlines: dict[tuple[int, ...], list[Any] | None] = {}
+        seen_paths_geom: dict[tuple[int, ...], Any] = {}
         for cut in reading["cuts"]:
             path, contours = tuple(cut["path"]), cut["contours"]
             cut_outline = cut.get("outline")
@@ -221,8 +224,10 @@ def cut_problems(cuts: Json, outlines: Json | None = None) -> list[str]:
                     out.append(f"{cut['id']}: {cut['class']} is not the component at {I.path_text(path)}, {expected}.")
             if contours != sorted(contours):
                 out.append(f"{cut['id']}: the contours are not ascending.")
-            if cut["sig"] != I.sig(cut["class"], contours):
+            if cut["sig"] != I.sig(cut["class"], contours, outline=cut_outline):
                 out.append(f"{cut['id']}: the signature is not that of its class and contours.")
+            if cut_outline is not None and not subpiece:
+                out.append(f"{cut['id']}: synthetic outline is only allowed in a subpiece reading.")
             if cut_outline is not None:
                 for index, (commands, flat) in enumerate(cut_outline):
                     if len(flat) != 2 * point_count(commands):
@@ -235,7 +240,11 @@ def cut_problems(cuts: Json, outlines: Json | None = None) -> list[str]:
                     out.append(f"{cut['id']}: the box is {cut['box']}, the outline spans {expected_box}.")
             if universe is not None and not set(contours) <= universe:
                 out.append(f"{cut['id']}: holds contours {sorted(set(contours) - universe)} its layer lacks.")
-            elif cut_outline is None and drawn is not None and cut["box"] != box(drawn["contours"], contours):
+            elif (
+                (cut_outline is None or not subpiece)
+                and drawn is not None
+                and cut["box"] != box(drawn["contours"], contours)
+            ):
                 out.append(
                     f"{cut['id']}: the box is {cut['box']}, the contours span {box(drawn['contours'], contours)}."
                 )
@@ -249,10 +258,31 @@ def cut_problems(cuts: Json, outlines: Json | None = None) -> list[str]:
                 elif _ancestor(other, path):
                     if not theirs <= mine:
                         out.append(f"{cut['id']}: lacks a contour its descendant at {I.path_text(other)} holds.")
-                elif mine & theirs and not (subpiece and cut_outline is not None and seen_outlines.get(other, False)):
-                    out.append(f"{cut['id']}: contours {sorted(mine & theirs)} are also at {I.path_text(other)}.")
+                elif mine & theirs:
+                    if not (subpiece and cut_outline is not None and seen_outlines.get(other) is not None):
+                        out.append(f"{cut['id']}: contours {sorted(mine & theirs)} are also at {I.path_text(other)}.")
+                    else:
+                        import pathops
+
+                        from . import geometry as G
+                        from .cutters.subpiece import contours_to_path
+
+                        if path not in seen_paths_geom:
+                            seen_paths_geom[path] = contours_to_path(cut_outline)
+                        if other not in seen_paths_geom:
+                            other_outline = seen_outlines[other]
+                            assert other_outline is not None
+                            seen_paths_geom[other] = contours_to_path(other_outline)
+                        pa, pb = seen_paths_geom[path], seen_paths_geom[other]
+                        inter = pathops.op(pa, pb, pathops.PathOp.INTERSECTION)
+                        inter.simplify()
+                        min_area = min(abs(pa.area), abs(pb.area))
+                        if abs(inter.area) > max(0.02 * min_area, G.EPS_AREA):
+                            out.append(
+                                f"{cut['id']}: synthetic outline overlaps sibling at {I.path_text(other)}."
+                            )
             seen[path] = mine
-            seen_outlines[path] = cut_outline is not None
+            seen_outlines[path] = cut_outline
         for node in reading.get("opened", ()):
             if node["structure"] != I.structure_id(node["text"]):
                 out.append(f"{glyph}: {node['structure']} does not name {node['text']}.")
@@ -269,21 +299,58 @@ def cut_problems(cuts: Json, outlines: Json | None = None) -> list[str]:
                 if "frame" not in cut:
                     continue
                 path = tuple(cut["path"])
-                under = sorted(
-                    {
-                        i
-                        for other in reading["cuts"]
-                        if tuple(other["path"])[: len(path) - 1] == path[:-1]
-                        for i in other["contours"]
-                    }
-                )
-                if under and under[-1] < len(drawn["contours"]) and cut["frame"] != box(drawn["contours"], under):
-                    spans = box(drawn["contours"], under)
-                    out.append(f"{cut['id']}: the frame is {cut['frame']}, the parent's ink spans {spans}.")
+                siblings = [
+                    other
+                    for other in reading["cuts"]
+                    if tuple(other["path"])[: len(path) - 1] == path[:-1]
+                ]
+                if subpiece and any("outline" in other for other in siblings):
+                    spans = [
+                        min(other["box"][0] for other in siblings),
+                        min(other["box"][1] for other in siblings),
+                        max(other["box"][2] for other in siblings),
+                        max(other["box"][3] for other in siblings),
+                    ]
+                    if cut["frame"] != spans:
+                        out.append(f"{cut['id']}: the frame is {cut['frame']}, the parent's ink spans {spans}.")
+                else:
+                    under = sorted({i for other in siblings for i in other["contours"]})
+                    if under and under[-1] < len(drawn["contours"]) and cut["frame"] != box(drawn["contours"], under):
+                        spans = box(drawn["contours"], under)
+                        out.append(f"{cut['id']}: the frame is {cut['frame']}, the parent's ink spans {spans}.")
         if universe is not None and reading["complete"]:
             claimed = set().union(*seen.values()) if seen else set()
             if claimed != universe:
                 out.append(f"{glyph}: marked complete with contours unclaimed.")
+            elif subpiece and drawn is not None and any(o is not None for o in seen_outlines.values()):
+                import pathops
+
+                from . import geometry as G
+                from .cutters.subpiece import contours_to_path
+
+                leaf_paths = [
+                    p
+                    for p in seen
+                    if not any(other != p and _ancestor(other, p) for other in seen)
+                ]
+                cut_geoms = []
+                for p in leaf_paths:
+                    co = seen_outlines[p]
+                    if co is not None:
+                        cut_geoms.append(seen_paths_geom.get(p) or contours_to_path(co))
+                    else:
+                        cut_geoms.append(contours_to_path([drawn["contours"][i] for i in sorted(seen[p])]))
+                parent_outline = held_outline.get(I.cut_id(glyph, layer)) if layer else None
+                parent_geom = (
+                    contours_to_path(parent_outline)
+                    if parent_outline is not None
+                    else contours_to_path([drawn["contours"][i] for i in sorted(universe)])
+                )
+                merged_geom = G.union_of(cut_geoms)
+                xor = pathops.op(merged_geom, parent_geom, pathops.PathOp.XOR)
+                xor.simplify()
+                if abs(xor.area) > max(0.03 * abs(parent_geom.area), 2.0 * G.EPS_AREA):
+                    out.append(f"{glyph}: subpiece outlines do not reconstruct the layer's ink.")
     for selector, entries in cuts["drawn"].items():
         out += _drawn_problems(font, selector, entries, layers)
     for (glyph, _, structure), flags in chosen.items():

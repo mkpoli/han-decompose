@@ -30,7 +30,7 @@ export type CutStatus = "accepted" | "refused" | "reviewed-right" | "reviewed-wr
 export type Tier = "source" | "machine" | "reviewed";
 export type Division = "source" | "machine" | "reviewed" | "hand" | "editorial";
 export type Style = "sans" | "serif" | "kaisho" | "fangsong" | "seal" | "other";
-export type Grain = "piece" | "contour" | "stroke";
+export type Grain = "piece" | "contour" | "subpiece" | "stroke";
 
 /** One layer of a cut identifier: `<structure h8>-<method>:<path>`. */
 export type Step = string;
@@ -93,6 +93,8 @@ export interface Cut {
   class: string;
   style?: CutStyle;
   contours: number[];
+  /** Synthetic contours of a sub-piece cut at a seam when the font fuses this component with a neighbour. */
+  outline?: Contour[];
   box: Box;
   frame?: Box;
   gap?: number;
