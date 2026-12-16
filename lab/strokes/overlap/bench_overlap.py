@@ -262,7 +262,12 @@ def cmds_to_polygon(contours: list[list[list[Any]]]) -> BaseGeometry:
 
 
 def centerline_of_polygon(poly: BaseGeometry, raster_size: int = 160) -> np.ndarray:
-    """Extract medial-axis sample points of a single stroke polygon (glyph coords)."""
+    """Extract ordered connected medial-axis chains of a stroke polygon (glyph coords).
+
+    Traces 8-connected skeleton chains rather than returning raw row-major pixels,
+    so multi-sided contours (e.g. Noto Sans 口/日/田) never create false chords
+    across empty counters when resampled.
+    """
     if poly.is_empty or poly.area <= 0:
         return np.zeros((0, 2), dtype=float)
     box = poly.bounds
@@ -274,7 +279,28 @@ def centerline_of_polygon(poly: BaseGeometry, raster_size: int = 160) -> np.ndar
     if len(rr) == 0:
         c = poly.centroid
         return np.array([[c.x, c.y]])
-    return oc.px_to_glyph(np.column_stack([rr, cc]).astype(float), box, scale, pad)
+    px_set = set(zip(rr.tolist(), cc.tolist(), strict=False))
+    visited: set[tuple[int, int]] = set()
+    ordered: list[np.ndarray] = []
+    endpoints = [
+        (r, c)
+        for r, c in px_set
+        if sum(
+            1
+            for dr in (-1, 0, 1)
+            for dc in (-1, 0, 1)
+            if (dr != 0 or dc != 0) and (r + dr, c + dc) in px_set
+        )
+        <= 1
+    ]
+    for start in endpoints + list(px_set):
+        if start in visited:
+            continue
+        chain = oc._trace_chain(start, px_set, visited)
+        if ordered:
+            ordered.append(np.array([[np.nan, np.nan]]))
+        ordered.append(oc.px_to_glyph(np.asarray(chain, dtype=float), box, scale, pad))
+    return np.vstack(ordered) if ordered else np.zeros((0, 2), dtype=float)
 
 
 def disjoint_baseline(ink: BaseGeometry, guides: list[np.ndarray], raster_size: int = 384) -> list[BaseGeometry]:
@@ -291,7 +317,10 @@ def disjoint_baseline(ink: BaseGeometry, guides: list[np.ndarray], raster_size: 
     rr, cc = np.nonzero(mask)
     px = np.column_stack([rr, cc]).astype(float)
 
-    g_px = [oc._resample_polyline(oc.glyph_to_px(g, box, scale, pad), step=1.5) for g in guides]
+    g_px = []
+    for g in guides:
+        rs = oc._resample_polyline(oc.glyph_to_px(g, box, scale, pad), step=1.5)
+        g_px.append(rs[~np.isnan(rs[:, 0])] if len(rs) else rs)
     all_pts = np.vstack([g for g in g_px if len(g) > 0])
     owners = np.concatenate([np.full(len(g), i + 1, dtype=np.int32) for i, g in enumerate(g_px) if len(g) > 0])
     _, nearest = cKDTree(all_pts).query(px)
@@ -440,6 +469,9 @@ def run_benchmark_donors(font_dir: Path) -> tuple[dict[str, Any], list[dict[str,
         gt_groups: list[list[BaseGeometry]] = [[], [], []]
         for c in shan_contours:
             c_line = centerline_of_polygon(c, raster_size=96)
+            c_line = c_line[~np.isnan(c_line[:, 0])] if len(c_line) else c_line
+            if len(c_line) == 0:
+                continue
             best_g = min(
                 range(3),
                 key=lambda gi: float(
@@ -643,9 +675,15 @@ def run_benchmark_static_pig(font_dir: Path) -> tuple[list[dict[str, Any]], list
         res_g = oc.extract_strokes_guided(ink, fitted_guides, raster_size=384)
         res_u = oc.extract_strokes_unguided(ink, raster_size=384, join_elbows=False)
 
-        # Subtract the middle ㇒ stroke by taking the union of surviving overlapping strokes!
+        # Subtract the middle ㇒ stroke by taking the union of surviving overlapping strokes,
+        # and drop any tiny disconnected sliver (< 0.8% of total ink) left by seam cuts.
         surviving = [s.polygon for i, s in enumerate(res_g.strokes) if i != mid_sweep_idx and not s.polygon.is_empty]
         subtracted = unary_union(surviving).buffer(0) if surviving else Polygon()
+        if subtracted.geom_type == "MultiPolygon":
+            min_sliver = 0.008 * ink.area
+            kept_parts = [g for g in subtracted.geoms if g.area >= min_sliver]
+            if kept_parts:
+                subtracted = unary_union(kept_parts).buffer(0)
 
         summary.append(
             {
@@ -736,7 +774,7 @@ def write_html_report(
             f'<div><div class="lbl">Original</div>{v["orig_svg"]}</div>'
             f'<div><div class="lbl">Overlap guided</div>{v["guided_svg"]}</div>'
             f'<div><div class="lbl">Overlap unguided</div>{v["unguided_svg"]}</div>'
-            f'<div><div class="lbl">㇯ − middle ㇒ (−{v["removed_pct"]:.1f}%)</div>{v["sub_svg"]}</div>'
+            f'<div><div class="lbl">Subtract middle ㇒ (−{v["removed_pct"]:.1f}%)</div>{v["sub_svg"]}</div>'
             f"</div></div>"
         )
 
@@ -746,13 +784,14 @@ def write_html_report(
     doc = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Overlapping Stroke Reconstruction Lab</title>
 <style>
-body {{ font-family: system-ui, sans-serif; max-width: 1280px; margin: 24px auto;
+body {{ font-family: system-ui, "Noto Sans CJK JP", "Noto Sans CJK SC", "BabelStone Han", sans-serif;
+       max-width: 1280px; margin: 24px auto;
        padding: 0 20px; color: #111827; background: #f9fafb; }}
 h1, h2 {{ margin-top: 28px; }}
 table {{ border-collapse: collapse; width: 100%; background: #fff; margin: 12px 0 24px; }}
 th, td {{ border: 1px solid #e5e7eb; padding: 8px 10px; text-align: left; font-size: 14px; }}
 th {{ background: #f3f4f6; }}
-.grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 16px; }}
+.grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(540px, 1fr)); gap: 16px; }}
 .card {{ background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px; }}
 .card h4 {{ margin: 0 0 8px; font-size: 15px; }}
 .row {{ display: flex; gap: 10px; flex-wrap: wrap; }}
@@ -773,7 +812,7 @@ th {{ background: #f3f4f6; }}
 <h2>2. Artificially Unioned Noto Sans &amp; Noto Serif (十 土 木 大 口 日 田 永 豕)</h2>
 <div class="grid">{noto_cards}</div>
 
-<h2>3. Real Fused 豕 Across Static Styles (㇯ Middle ㇒ Subtraction)</h2>
+<h2>3. Real Fused 豕 Across Static Styles (Middle ㇒ Subtraction)</h2>
 <div class="grid">{pig_cards}</div>
 </body></html>"""
     out_path.parent.mkdir(parents=True, exist_ok=True)

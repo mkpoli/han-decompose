@@ -45,9 +45,9 @@ using only `shapely`, `scipy`, `scikit-image`, `numpy`, and `pillow` (no GPL cod
 | `test_overlap_cut.py` | Unit tests on synthetic `+`, `T`, and `山` geometries. |
 
 On the 25 archived 山 donors, `overlap_guided` beats `neckcut` in 25/25 donors (mean stroke IoU
-0.9793 vs 0.9414; deletion IoU 0.9845 vs 0.9635; union fidelity 1.0000). On artificially unioned
-Noto Sans/Serif (`十 土 木 大 口 日 田 永 豕`), mean stroke IoU reaches 0.9319 (del 0.9772) in Sans
-and 0.9603 (del 0.9872) in Serif.
+0.9816 vs 0.9414; deletion IoU 0.9859 vs 0.9635; union fidelity 1.0000). On artificially unioned
+Noto Sans/Serif (`十 土 木 大 口 日 田 永 豕`), mean stroke IoU reaches 0.9605 (del 0.9866) in Sans
+and 0.9718 (del 0.9895) in Serif.
 
 ## Elsewhere
 

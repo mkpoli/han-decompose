@@ -229,10 +229,35 @@ def mask_to_polygon(
     return result.buffer(0)
 
 
-def _resample_polyline(pts: np.ndarray, step: float = 2.0) -> np.ndarray:
-    """Densely resample a 2D polyline at arc-length intervals of `step`."""
+def _resample_polyline(
+    pts: np.ndarray,
+    step: float = 2.0,
+) -> np.ndarray:
+    """Densely resample a 2D polyline at arc-length intervals of `step`.
+
+    Rows containing NaN act as explicit pen-up chain separators so multi-branch
+    guides (e.g. a contour around a counter) never interpolate across gaps.
+    """
     if len(pts) < 2:
-        return pts
+        return pts[~np.isnan(pts[:, 0])] if len(pts) else pts
+    bad = np.isnan(pts[:, 0]) | np.isnan(pts[:, 1])
+    if np.any(bad):
+        # Split on NaN separator rows and keep NaN markers between resampled runs.
+        runs: list[np.ndarray] = []
+        start = 0
+        for idx in range(len(pts) + 1):
+            if idx == len(pts) or bad[idx]:
+                if idx > start:
+                    runs.append(_resample_polyline(pts[start:idx], step=step))
+                start = idx + 1
+        if not runs:
+            return np.zeros((0, 2), dtype=float)
+        out: list[np.ndarray] = []
+        for i, r in enumerate(runs):
+            if i > 0:
+                out.append(np.array([[np.nan, np.nan]]))
+            out.append(r)
+        return np.vstack(out)
     diffs = np.diff(pts, axis=0)
     seg_lens = np.hypot(diffs[:, 0], diffs[:, 1])
     total = float(seg_lens.sum())
@@ -245,10 +270,20 @@ def _resample_polyline(pts: np.ndarray, step: float = 2.0) -> np.ndarray:
 
 
 def _polyline_tangents(pts: np.ndarray) -> np.ndarray:
-    """Compute unit tangent vectors at each point of a 2D polyline."""
+    """Compute unit tangent vectors at each non-NaN point of a 2D polyline."""
     n = len(pts)
     if n < 2:
         return np.zeros((n, 2), dtype=float)
+    bad = np.isnan(pts[:, 0]) | np.isnan(pts[:, 1])
+    if np.any(bad):
+        out = np.zeros((n, 2), dtype=float)
+        start = 0
+        for idx in range(n + 1):
+            if idx == n or bad[idx]:
+                if idx > start:
+                    out[start:idx] = _polyline_tangents(pts[start:idx])
+                start = idx + 1
+        return out
     grads = np.zeros_like(pts, dtype=float)
     grads[0] = pts[1] - pts[0]
     grads[-1] = pts[-1] - pts[-2]
@@ -262,16 +297,43 @@ def _polyline_tangents(pts: np.ndarray) -> np.ndarray:
 # ------------------------------------------- concavity detection & neck bridges
 
 
+def _segments_strictly_cross(
+    a0: np.ndarray, a1: np.ndarray, b0: np.ndarray, b1: np.ndarray
+) -> bool:
+    """True iff segments (a0, a1) and (b0, b1) properly cross in their interiors."""
+    # Shared endpoint is not a crossing.
+    for pa in (a0, a1):
+        for pb in (b0, b1):
+            if math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < 1e-3:
+                return False
+
+    def cross(o: np.ndarray, u: np.ndarray, v: np.ndarray) -> float:
+        return float((u[0] - o[0]) * (v[1] - o[1]) - (u[1] - o[1]) * (v[0] - o[0]))
+
+    d1 = cross(a0, a1, b0)
+    d2 = cross(a0, a1, b1)
+    d3 = cross(b0, b1, a0)
+    d4 = cross(b0, b1, a1)
+    return (d1 * d2 < -1e-6) and (d3 * d4 < -1e-6)
+
+
 def find_notch_cuts(
     ink: BaseGeometry,
     stroke_width: float,
 ) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Find facing reflex-corner pairs whose interior chord bridges a stroke join.
+    """Find minimal non-crossing reflex-corner pairs that bridge stroke joins.
 
-    Returns a list of ``(p_a, p_b)`` pairs in glyph coordinates ``(x, y)``.
+    Candidates are sorted by ascending length and filtered to reject:
+    1. Diagonal chords that cross a shorter already-accepted cut (e.g. the two
+       diagonals across a 4-way X-crossing).
+    2. Hypotenuse chords between two notches already connected via a 2-hop path
+       of shorter cuts (prevents crooked triangular tabs at Y/multi-way joins).
+
+    Because diagonals are rejected cleanly, the length limit can reach
+    ``2.35 * stroke_width`` to capture acute oblique Y-joins (e.g. 豕 ㇒).
     """
     reach = max(4.0, 0.45 * stroke_width)
-    limit = 1.75 * stroke_width
+    limit = 2.35 * stroke_width
     notches: list[tuple[float, float]] = []
 
     polys = [ink] if ink.geom_type == "Polygon" else list(getattr(ink, "geoms", []))
@@ -282,7 +344,6 @@ def find_notch_cuts(
             coords = np.asarray(ring.coords)[:-1]
             if len(coords) < 4:
                 continue
-            # Densify long edges so sharp 90-degree corners always have samples at `reach`.
             closed = np.vstack([coords, coords[:1]])
             along = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(closed, axis=0).T))])
             total = float(along[-1])
@@ -328,7 +389,7 @@ def find_notch_cuts(
 
     pts = np.asarray(notches, dtype=float)
     tree = cKDTree(pts)
-    cuts: list[tuple[np.ndarray, np.ndarray]] = []
+    candidates: list[tuple[float, int, int]] = []
     seen: set[tuple[int, int]] = set()
     for i, pa in enumerate(pts):
         for j in tree.query_ball_point(pa, limit):
@@ -338,9 +399,9 @@ def find_notch_cuts(
             if key in seen:
                 continue
             pb = pts[j]
-            if math.hypot(pb[0] - pa[0], pb[1] - pa[1]) < 4.0:
+            dist = math.hypot(pb[0] - pa[0], pb[1] - pa[1])
+            if dist < 4.0:
                 continue
-            # Interior check (inset slightly so boundary rounding never rejects a true bridge).
             line = LineString(
                 [
                     (pa[0] + 0.03 * (pb[0] - pa[0]), pa[1] + 0.03 * (pb[1] - pa[1])),
@@ -350,7 +411,25 @@ def find_notch_cuts(
             if not ink.covers(line):
                 continue
             seen.add(key)
-            cuts.append((pa.copy(), pb.copy()))
+            candidates.append((dist, i, j))
+
+    # Greedily accept shortest non-crossing, non-hypotenuse cuts.
+    candidates.sort(key=lambda item: item[0])
+    accepted_idx: list[tuple[int, int]] = []
+    adj: dict[int, set[int]] = {}
+    cuts: list[tuple[np.ndarray, np.ndarray]] = []
+    for _, i, j in candidates:
+        pa, pb = pts[i], pts[j]
+        # Reject if (i, j) already forms a triangle hypotenuse with two shorter cuts.
+        if adj.get(i, set()) & adj.get(j, set()):
+            continue
+        # Reject if (i, j) strictly crosses any already-accepted shorter cut.
+        if any(_segments_strictly_cross(pa, pb, pts[u], pts[v]) for u, v in accepted_idx):
+            continue
+        accepted_idx.append((i, j))
+        adj.setdefault(i, set()).add(j)
+        adj.setdefault(j, set()).add(i)
+        cuts.append((pa.copy(), pb.copy()))
     return cuts
 
 
@@ -544,12 +623,33 @@ def extract_skeleton_graph(
         remapped.append(br)
     junctions = new_junctions
 
+    # Precompute max sibling branch length at each junction for serif-spur pruning.
+    max_len_at_junc: dict[int, float] = {}
+    for br in remapped:
+        blen = br.length
+        if br.start_junction != -1:
+            max_len_at_junc[br.start_junction] = max(max_len_at_junc.get(br.start_junction, 0.0), blen)
+        if br.end_junction != -1:
+            max_len_at_junc[br.end_junction] = max(max_len_at_junc.get(br.end_junction, 0.0), blen)
+
     kept: list[Branch] = []
     for br in remapped:
         is_terminal = (br.start_junction == -1) != (br.end_junction == -1)
         if is_terminal:
             jid = br.start_junction if br.start_junction != -1 else br.end_junction
-            if br.length < prune_spur_ratio * max(junctions[jid].radius, 2.0):
+            jrad = max(junctions[jid].radius, 2.0)
+            blen = br.length
+            if blen < prune_spur_ratio * jrad:
+                continue
+            # Prune Mincho triangular terminal serifs (ウロコ): short rapidly-tapering
+            # spurs at the end of a much longer stroke.
+            free_end = 1 if br.start_junction != -1 else 0
+            tip_rad = float(br.radii[0] if free_end == 0 else br.radii[-1])
+            if (
+                blen < 2.8 * jrad
+                and tip_rad < 0.35 * jrad
+                and blen < 0.25 * max_len_at_junc.get(jid, 0.0)
+            ):
                 continue
         kept.append(br)
 
@@ -731,8 +831,9 @@ def _bridge_junctions_for_stroke(
             if ba in br_ids and bb in br_ids:
                 p_a = px_to_glyph(br_map[ba].endpoint(ea)[None, :], box, scale, pad)[0]
                 p_b = px_to_glyph(br_map[bb].endpoint(eb)[None, :], box, scale, pad)[0]
-                r_a = br_map[ba].end_radius(ea) / scale * 1.04
-                r_b = br_map[bb].end_radius(eb) / scale * 1.04
+                # Use exact stem half-width (0.98) so bridges never bulge past the stem edge.
+                r_a = br_map[ba].end_radius(ea) / scale * 0.98
+                r_b = br_map[bb].end_radius(eb) / scale * 0.98
                 pieces.append(_sweep_strip(p_a, p_b, r_a, r_b))
     return unary_union(pieces).buffer(0) if pieces else Polygon()
 
@@ -844,8 +945,19 @@ def extract_strokes_guided(
     branches, junctions = extract_skeleton_graph(mask, edt)
     classify_junctions(branches, junctions)
 
-    guide_px = [_resample_polyline(glyph_to_px(g, box, scale, pad), step=1.5) for g in guides]
-    guide_tangs = [_polyline_tangents(g) for g in guide_px]
+    raw_guide_px = [_resample_polyline(glyph_to_px(g, box, scale, pad), step=1.5) for g in guides]
+    raw_guide_tangs = [_polyline_tangents(g) for g in raw_guide_px]
+    # Strip NaN separator rows before building KD-trees while keeping aligned tangents.
+    guide_px: list[np.ndarray] = []
+    guide_tangs: list[np.ndarray] = []
+    for g, t in zip(raw_guide_px, raw_guide_tangs, strict=False):
+        if len(g) == 0:
+            guide_px.append(g)
+            guide_tangs.append(t)
+        else:
+            ok = ~np.isnan(g[:, 0])
+            guide_px.append(g[ok])
+            guide_tangs.append(t[ok])
     valid_guides = [i for i, g in enumerate(guide_px) if len(g) > 0]
     guide_trees = {i: cKDTree(guide_px[i]) for i in valid_guides}
     med_w_px = max(stroke_width * scale, 4.0)
@@ -970,7 +1082,7 @@ def _assemble_overlapping_strokes(
     for s_idx in range(n_strokes):
         poly = mask_to_polygon(base_labels == (s_idx + 1), box, scale, pad)
         if not poly.is_empty:
-            poly = poly.buffer(1.2 / scale, join_style=2).intersection(ink).buffer(0)
+            poly = poly.buffer(0.6 / scale, join_style=2).intersection(ink).buffer(0)
         base_polys.append(poly)
 
     # Step 2: add overlapping extensions across severed notch cuts + junction bridges!

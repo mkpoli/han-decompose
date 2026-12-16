@@ -87,3 +87,16 @@ def test_mask_to_polygon_preserves_annulus_counter() -> None:
     assert not recovered.is_empty
     assert oc.polygon_iou(recovered, annulus) > 0.98
 
+
+def test_find_notch_cuts_rejects_crossing_diagonals() -> None:
+    """A '+' crossing has 4 side cuts around the center and zero diagonal chords."""
+    horiz = box(100, 460, 900, 540)
+    vert = box(460, 100, 540, 900)
+    ink = unary_union([horiz, vert])
+    cuts = oc.find_notch_cuts(ink, stroke_width=80.0)
+    assert len(cuts) == 4
+    for pa, pb in cuts:
+        # Every accepted cut is an ~80-unit side, never a ~113-unit diagonal.
+        assert abs(float(np.hypot(*(pb - pa))) - 80.0) < 5.0
+
+
