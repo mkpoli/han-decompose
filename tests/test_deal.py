@@ -250,3 +250,23 @@ def test_winding_coverage_and_ink_preserve_overlaps_and_counters() -> None:
     ring_edges = np.concatenate([G.edges_of(outer), G.edges_of(counter)])
     assert float(deal.fingerprint(ring_edges, outer.bounds, winding=True).mean()) == pytest.approx(0.75)
     assert abs(G.ink_of([outer, counter]).area) == pytest.approx(7500.0)
+
+
+def test_fused_bottom_dot_skips_plangothic_fish_yuan_and_keeps_clean_hosts() -> None:
+    """Plangothic's 𬵞 (⿰魚𣶒) fuses 魚's fourth 灬 dot into 𣶒 and must be skipped, while
+    clean 𢏮 (⿰弓𣶒) still deals cleanly."""
+    table = cached_table()
+    drawing = Drawing(pinned_face("plangothic-p1@2.9.5795"))
+    bad = drawing.glyph("U+2CD5E")
+    assert bad is not None
+    bad_desc = descriptions.Description(subject="𬵞", source="babelstone", text="⿰魚𣶒")
+    with pytest.raises(deal.Skipped) as skipped:
+        deal.read(bad, [drawing], bad_desc, bad_desc.tree(), table.glyph)
+    assert skipped.value.code == "unlike-element"
+
+    clean = drawing.glyph("U+223EE")
+    assert clean is not None
+    clean_desc = descriptions.Description(subject="𢏮", source="babelstone", text="⿰弓𣶒")
+    rows = deal.read(clean, [drawing], clean_desc, clean_desc.tree(), table.glyph)
+    assert len(rows) == 1 and rows[0]["chosen"] is True
+    assert [cut["class"] for cut in rows[0]["cuts"]] == ["u:5F13", "u:23D92"]

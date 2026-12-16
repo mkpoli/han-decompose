@@ -373,6 +373,18 @@ class Cutter:
                 "no-reference-glyph",
                 f"two operands of {node.text} have no glyph to be recognised by: {', '.join(unknown)}",
             )
+        if node.operator in ROWS:
+            unfused = [
+                option
+                for option in candidates
+                if not any(
+                    fused_bottom_dot(self, left_node, left_part, right_part)
+                    for (left_node, left_part), (_, right_part) in pairwise(zip(node.children, option, strict=True))
+                )
+            ]
+            if not unfused:
+                raise Skipped("unlike-element", f"a bottom dot of {node.text} is fused with its neighbour")
+            candidates = unfused
         # The floor is held against the components the glyph's own font also draws. Where it draws
         # none of them, the floor falls to all of them. What is recorded is the weakest agreement
         # of all, borrowed or not.
@@ -460,6 +472,56 @@ def window_count(cutter: Cutter, node: Node, group: Sequence[int]) -> tuple[int,
     if drawn is None or G.windows(drawn[0].pieces):
         return None
     return G.windows([cutter.pieces[index] for index in group]), f"{drawn[1].id}/{drawn[0].selector}"
+
+
+def _bottom_dots(pieces: Sequence[G.Path], box: G.Box) -> list[G.Box]:
+    """Bounds of small detached pieces sitting in the bottom band of `box` (the dots of 魚, 糹, …)."""
+    width, height = box[2] - box[0], box[3] - box[1]
+    if width <= 0 or height <= 0:
+        return []
+    return [
+        bounds
+        for piece in pieces
+        for bounds in (piece.bounds,)
+        if bounds[3] <= box[1] + 0.35 * height
+        and (bounds[2] - bounds[0]) < 0.35 * width
+        and (bounds[3] - bounds[1]) < 0.35 * height
+    ]
+
+
+def fused_bottom_dot(
+    cutter: Cutter, left_node: Node, left_group: Sequence[int], right_group: Sequence[int]
+) -> bool:
+    """Whether `left_group` is missing a rightmost bottom dot that `right_group` carries inside the
+    vacated bottom-right corner (as in Plangothic's 𬵞 ⿰魚𣶒, where 魚's fourth 灬 dot fuses into
+    𣶒)."""
+    drawn = alone(cutter, left_node)
+    if drawn is None or len(drawn[0].pieces) < 4:
+        return False
+    ref_box = G.box_of(drawn[0].pieces)
+    ref_dots = _bottom_dots(drawn[0].pieces, ref_box)
+    if len(ref_dots) < 3 or max(dot[2] for dot in ref_dots) < ref_box[0] + 0.80 * (ref_box[2] - ref_box[0]):
+        return False
+    left_box = cutter.extent(left_group)
+    left_dots = _bottom_dots([cutter.pieces[index] for index in left_group], left_box)
+    if not left_dots or len(left_dots) >= len(ref_dots):
+        return False
+    dots_right = max(dot[2] for dot in left_dots)
+    dots_top = max(dot[3] for dot in left_dots)
+    if dots_right > left_box[2] - 0.12 * (left_box[2] - left_box[0]):
+        return False
+    gap: G.Box = (dots_right, left_box[1], left_box[2], dots_top)
+    if gap[2] <= gap[0] or gap[3] <= gap[1]:
+        return False
+    right_box = cutter.extent(right_group)
+    if right_box[0] >= gap[2] or right_box[2] <= gap[0] or right_box[1] >= gap[3] or right_box[3] <= gap[1]:
+        return False
+    winding = cutter.grain == "contour"
+    left_edges = np.concatenate([cutter._unit_edges(index) for index in left_group])
+    if float(G.coverage(left_edges, gap, 8, 2, winding=winding).mean()) >= 0.05:
+        return False
+    right_edges = np.concatenate([cutter._unit_edges(index) for index in right_group])
+    return float(G.coverage(right_edges, gap, 8, 2, winding=winding).mean()) > 0.03
 
 
 def redrawn(cutter: Cutter, hands: Sequence[tuple[Node, Sequence[int]]]) -> float | None:
