@@ -373,17 +373,10 @@ class Cutter:
                 "no-reference-glyph",
                 f"two operands of {node.text} have no glyph to be recognised by: {', '.join(unknown)}",
             )
-        if node.operator in ROWS:
-            unfused = [
-                option
-                for option in candidates
-                if not any(
-                    fused_bottom_dot(self, left_node, left_part, right_part)
-                    for (left_node, left_part), (_, right_part) in pairwise(zip(node.children, option, strict=True))
-                )
-            ]
+        if node.operator in ROWS or node.operator in STACKS:
+            unfused = [option for option in candidates if not _has_fused_edge_dot(self, node, option)]
             if not unfused:
-                raise Skipped("unlike-element", f"a bottom dot of {node.text} is fused with its neighbour")
+                raise Skipped("unlike-element", f"an edge dot of {node.text} is fused with its neighbour")
             candidates = unfused
         # The floor is held against the components the glyph's own font also draws. Where it draws
         # none of them, the floor falls to all of them. What is recorded is the weakest agreement
@@ -474,54 +467,101 @@ def window_count(cutter: Cutter, node: Node, group: Sequence[int]) -> tuple[int,
     return G.windows([cutter.pieces[index] for index in group]), f"{drawn[1].id}/{drawn[0].selector}"
 
 
-def _bottom_dots(pieces: Sequence[G.Path], box: G.Box) -> list[G.Box]:
-    """Bounds of small detached pieces sitting in the bottom band of `box` (the dots of 魚, 糹, …)."""
+def _edge_dots(pieces: Sequence[G.Path], box: G.Box, band: Literal["bottom", "top"]) -> list[G.Box]:
+    """Bounds of small detached pieces sitting in the bottom or top band of `box` (the dots of
+    魚, 鳥, 馬, 無, 糹, …)."""
     width, height = box[2] - box[0], box[3] - box[1]
     if width <= 0 or height <= 0:
         return []
-    return [
-        bounds
-        for piece in pieces
-        for bounds in (piece.bounds,)
-        if bounds[3] <= box[1] + 0.35 * height
-        and (bounds[2] - bounds[0]) < 0.35 * width
-        and (bounds[3] - bounds[1]) < 0.35 * height
-    ]
+    out: list[G.Box] = []
+    for piece in pieces:
+        bounds = piece.bounds
+        if (bounds[2] - bounds[0]) >= 0.35 * width or (bounds[3] - bounds[1]) >= 0.35 * height:
+            continue
+        if band == "bottom" and bounds[3] <= box[1] + 0.35 * height:
+            out.append(bounds)
+        elif band == "top" and bounds[1] >= box[3] - 0.35 * height:
+            out.append(bounds)
+    return out
 
 
-def fused_bottom_dot(
-    cutter: Cutter, left_node: Node, left_group: Sequence[int], right_group: Sequence[int]
+def fused_edge_dot(
+    cutter: Cutter,
+    node: Node,
+    group: Sequence[int],
+    neighbour: Sequence[int],
+    band: Literal["bottom", "top"] = "bottom",
+    facing: Literal["right", "left"] = "right",
 ) -> bool:
-    """Whether `left_group` is missing a rightmost bottom dot that `right_group` carries inside the
-    vacated bottom-right corner (as in Plangothic's 𬵞 ⿰魚𣶒, where 魚's fourth 灬 dot fuses into
-    𣶒)."""
-    drawn = alone(cutter, left_node)
+    """Whether `group` is missing a corner dot on its `facing` side in `band` that `neighbour`
+    carries inside the vacated corner (as in Plangothic's 𬵞 ⿰魚𣶒, 𩾨 ⿰凡鳥, and 𨿈 ⿱焦厶)."""
+    drawn = alone(cutter, node)
     if drawn is None or len(drawn[0].pieces) < 4:
         return False
     ref_box = G.box_of(drawn[0].pieces)
-    ref_dots = _bottom_dots(drawn[0].pieces, ref_box)
-    if len(ref_dots) < 3 or max(dot[2] for dot in ref_dots) < ref_box[0] + 0.80 * (ref_box[2] - ref_box[0]):
+    ref_dots = _edge_dots(drawn[0].pieces, ref_box, band)
+    if len(ref_dots) < 3:
         return False
-    left_box = cutter.extent(left_group)
-    left_dots = _bottom_dots([cutter.pieces[index] for index in left_group], left_box)
-    if not left_dots or len(left_dots) >= len(ref_dots):
+    ref_width = ref_box[2] - ref_box[0]
+    if facing == "right" and max(dot[2] for dot in ref_dots) < ref_box[0] + 0.80 * ref_width:
         return False
-    dots_right = max(dot[2] for dot in left_dots)
-    dots_top = max(dot[3] for dot in left_dots)
-    if dots_right > left_box[2] - 0.12 * (left_box[2] - left_box[0]):
+    if facing == "left" and min(dot[0] for dot in ref_dots) > ref_box[0] + 0.20 * ref_width:
         return False
-    gap: G.Box = (dots_right, left_box[1], left_box[2], dots_top)
+    box = cutter.extent(group)
+    dots = _edge_dots([cutter.pieces[index] for index in group], box, band)
+    if not dots or len(dots) >= len(ref_dots):
+        return False
+    width = box[2] - box[0]
+    if facing == "right":
+        dots_edge = max(dot[2] for dot in dots)
+        if dots_edge > box[2] - 0.12 * width:
+            return False
+        gx0, gx1 = dots_edge, box[2]
+    else:
+        dots_edge = min(dot[0] for dot in dots)
+        if dots_edge < box[0] + 0.12 * width:
+            return False
+        gx0, gx1 = box[0], dots_edge
+    if band == "bottom":
+        gy0, gy1 = box[1], max(dot[3] for dot in dots)
+    else:
+        gy0, gy1 = min(dot[1] for dot in dots), box[3]
+    gap: G.Box = (gx0, gy0, gx1, gy1)
     if gap[2] <= gap[0] or gap[3] <= gap[1]:
         return False
-    right_box = cutter.extent(right_group)
-    if right_box[0] >= gap[2] or right_box[2] <= gap[0] or right_box[1] >= gap[3] or right_box[3] <= gap[1]:
+    nb_box = cutter.extent(neighbour)
+    if nb_box[0] >= gap[2] or nb_box[2] <= gap[0] or nb_box[1] >= gap[3] or nb_box[3] <= gap[1]:
         return False
     winding = cutter.grain == "contour"
-    left_edges = np.concatenate([cutter._unit_edges(index) for index in left_group])
-    if float(G.coverage(left_edges, gap, 8, 2, winding=winding).mean()) >= 0.05:
+    own_edges = np.concatenate([cutter._unit_edges(index) for index in group])
+    if float(G.coverage(own_edges, gap, 8, 2, winding=winding).mean()) >= 0.05:
         return False
-    right_edges = np.concatenate([cutter._unit_edges(index) for index in right_group])
-    return float(G.coverage(right_edges, gap, 8, 2, winding=winding).mean()) > 0.03
+    nb_edges = np.concatenate([cutter._unit_edges(index) for index in neighbour])
+    return float(G.coverage(nb_edges, gap, 8, 2, winding=winding).mean()) > 0.03
+
+
+_BANDS: tuple[Literal["bottom", "top"], ...] = ("bottom", "top")
+_FACINGS: tuple[Literal["left", "right"], ...] = ("left", "right")
+
+
+def _has_fused_edge_dot(cutter: Cutter, node: Node, option: Sequence[Sequence[int]]) -> bool:
+    """Whether any adjacent pair in a row or stack division leaks an edge dot into its neighbour."""
+    pairs = list(pairwise(zip(node.children, option, strict=True)))
+    if node.operator in ROWS:
+        return any(
+            fused_edge_dot(cutter, left_node, left_part, right_part, band, "right")
+            or fused_edge_dot(cutter, right_node, right_part, left_part, band, "left")
+            for (left_node, left_part), (right_node, right_part) in pairs
+            for band in _BANDS
+        )
+    if node.operator in STACKS:
+        return any(
+            fused_edge_dot(cutter, upper_node, upper_part, lower_part, "bottom", facing)
+            or fused_edge_dot(cutter, lower_node, lower_part, upper_part, "top", facing)
+            for (upper_node, upper_part), (lower_node, lower_part) in pairs
+            for facing in _FACINGS
+        )
+    return False
 
 
 def redrawn(cutter: Cutter, hands: Sequence[tuple[Node, Sequence[int]]]) -> float | None:

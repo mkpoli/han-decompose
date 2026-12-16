@@ -257,16 +257,49 @@ def test_fused_bottom_dot_skips_plangothic_fish_yuan_and_keeps_clean_hosts() -> 
     clean 𢏮 (⿰弓𣶒) still deals cleanly."""
     table = cached_table()
     drawing = Drawing(pinned_face("plangothic-p1@2.9.5795"))
+    drawings = [drawing, Drawing(pinned_face(FONT))]
     bad = drawing.glyph("U+2CD5E")
     assert bad is not None
     bad_desc = descriptions.Description(subject="𬵞", source="babelstone", text="⿰魚𣶒")
     with pytest.raises(deal.Skipped) as skipped:
-        deal.read(bad, [drawing], bad_desc, bad_desc.tree(), table.glyph)
+        deal.read(bad, drawings, bad_desc, bad_desc.tree(), table.glyph)
     assert skipped.value.code == "unlike-element"
 
     clean = drawing.glyph("U+223EE")
     assert clean is not None
     clean_desc = descriptions.Description(subject="𢏮", source="babelstone", text="⿰弓𣶒")
-    rows = deal.read(clean, [drawing], clean_desc, clean_desc.tree(), table.glyph)
+    rows = deal.read(clean, drawings, clean_desc, clean_desc.tree(), table.glyph)
     assert len(rows) == 1 and rows[0]["chosen"] is True
     assert [cut["class"] for cut in rows[0]["cuts"]] == ["u:5F13", "u:23D92"]
+
+    # Right-side 灬 dot stolen into left operand: 𩾨 (⿰凡鳥) has no clean x-run and is skipped,
+    # while 𤏠 (⿰夫無) skips the corrupt split and recovers the clean (1, 5) split.
+    bird = drawing.glyph("U+29FA8")
+    assert bird is not None
+    bird_desc = descriptions.Description(subject="𩾨", source="babelstone", text="⿰凡鳥")
+    with pytest.raises(deal.Skipped) as bird_skipped:
+        deal.read(bird, drawings, bird_desc, bird_desc.tree(), table.glyph)
+    assert bird_skipped.value.code == "unlike-element"
+
+    wu = drawing.glyph("U+243E0")
+    assert wu is not None
+    wu_desc = descriptions.Description(subject="𤏠", source="babelstone", text="⿰夫無")
+    wu_rows = deal.read(wu, drawings, wu_desc, wu_desc.tree(), table.glyph)
+    assert len(wu_rows) == 1 and wu_rows[0]["chosen"] is True
+    assert [cut["class"] for cut in wu_rows[0]["cuts"]] == ["u:592B", "u:7121"]
+
+    # Stack 灬 dot stolen into lower operand: 𨿈 (⿱焦厶) rejects the corrupt cut where 焦's first
+    # dot went to 厶, while intact 墨 (⿱黑土) still deals cleanly.
+    jiao = drawing.glyph("U+28FC8")
+    assert jiao is not None
+    jiao_desc = descriptions.Description(subject="𨿈", source="babelstone", text="⿱焦厶")
+    with pytest.raises(deal.Skipped) as jiao_skipped:
+        deal.read(jiao, drawings, jiao_desc, jiao_desc.tree(), table.glyph)
+    assert jiao_skipped.value.code == "unlike-element"
+
+    mo = drawing.glyph("U+58A8")
+    assert mo is not None
+    mo_desc = descriptions.Description(subject="墨", source="babelstone", text="⿱黑土")
+    mo_rows = deal.read(mo, drawings, mo_desc, mo_desc.tree(), table.glyph)
+    assert len(mo_rows) == 1 and mo_rows[0]["chosen"] is True
+    assert [cut["class"] for cut in mo_rows[0]["cuts"]] == ["u:9ED1", "u:571F"]
