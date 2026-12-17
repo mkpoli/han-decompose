@@ -1,5 +1,19 @@
 /** The one module that fetches a release: files, caching and shard addressing. */
 import type { Counts, CutsFile, FontEntry, FontsFile, FormsFile, Glyph, LibraryFile, Manifest, OutlineFile, SourceEntry, SourcesFile, VerdictRow } from "./format1";
+import {
+  defaultSourcesV2,
+  normalizeCutsFile,
+  normalizeFonts,
+  normalizeFormsFile,
+  normalizeLibraryFile,
+  normalizeManifest,
+  normalizeSkippedTable,
+  type RawFontsFile,
+  type RawManifest,
+  type RawV2CutsFile,
+  type RawV2FormsFile,
+  type RawV2LibraryFile,
+} from "./format2.ts";
 import { blockOf, blockOfRef, componentsTablePath, cutsPath, cutsTablePath, formsPath, libraryPath, outlinePath, skippedTablePath, urlPath } from "./addressing.ts";
 import { gunzipIfNeeded, streamLines } from "./codec.ts";
 import { BoundedHeap } from "./heap.ts";
@@ -91,8 +105,15 @@ let releasePromise: Promise<Release> | null = null;
 /** The release's manifest, fonts and sources; rejects where there is no release at `/data/`. */
 export function release(): Promise<Release> {
   releasePromise ??= (async () => {
-    const [manifest, fonts, sources] = await Promise.all([json<Manifest>("manifest.json"), json<FontsFile>("fonts.json"), json<SourcesFile>("sources.json")]);
-    if (!manifest || !fonts || !sources) throw new Error("no release");
+    const [rawManifest, rawFonts] = await Promise.all([
+      json<RawManifest>("manifest.json"),
+      json<RawFontsFile>("fonts.json"),
+    ]);
+    if (!rawManifest || !rawFonts) throw new Error("no release");
+    const { manifest, format2 } = normalizeManifest(rawManifest);
+    const fonts = normalizeFonts(rawFonts);
+    const sources = format2 ? ((await json<SourcesFile>("sources.json")) ?? defaultSourcesV2()) : await json<SourcesFile>("sources.json");
+    if (!sources) throw new Error("no release");
     return { manifest, fonts, sources };
   })().catch((error: unknown) => {
     releasePromise = null;
@@ -126,15 +147,22 @@ export async function glyph(font: string, selector: string): Promise<Glyph | nul
   return (await outlineShard(font, block))?.glyphs[selector] ?? null;
 }
 
-export function cutsShard(font: string, source: string, block: string): Promise<CutsFile | null> {
-  return json<CutsFile>(cutsPath(font, source, block));
+export async function cutsShard(font: string, source: string, block: string): Promise<CutsFile | null> {
+  const rel = await release().catch(() => null);
+  const licence = rel ? (fontOf(rel, font)?.licence ?? "") : "";
+  return cached(cutsPath(font, source, block), (data) =>
+    normalizeCutsFile(JSON.parse(decoder.decode(data)) as CutsFile | RawV2CutsFile, licence),
+  );
 }
 
 export const cutsShardOfSubject = (font: string, source: string, ref: string): Promise<CutsFile | null> => cutsShard(font, source, blockOfRef(ref));
 
-export const forms = (chain: string): Promise<FormsFile | null> => json<FormsFile>(formsPath(chain));
-export const library = (chain: string): Promise<LibraryFile | null> => json<LibraryFile>(libraryPath(chain));
-export const skippedTable = (source: string): Promise<Table | null> => table(skippedTablePath(source));
+export const forms = (chain: string): Promise<FormsFile | null> =>
+  cached(formsPath(chain), (data) => normalizeFormsFile(JSON.parse(decoder.decode(data)) as FormsFile | RawV2FormsFile));
+export const library = (chain: string): Promise<LibraryFile | null> =>
+  cached(libraryPath(chain), (data) => normalizeLibraryFile(JSON.parse(decoder.decode(data)) as LibraryFile | RawV2LibraryFile));
+export const skippedTable = (source: string): Promise<Table | null> =>
+  cached(skippedTablePath(source), (data) => normalizeSkippedTable(parseTable(decoder.decode(data))));
 export const componentsTable = (source: string): Promise<Table | null> => table(componentsTablePath(source));
 export const releaseVerdicts = (): Promise<Table | null> => table("verdicts.tsv");
 
@@ -242,13 +270,18 @@ export function weakestCuts(source: string, statuses: readonly string[], limit =
         if (at === null) {
           if (line.startsWith("#")) continue;
           const names = line.split("\t");
-          at = KEPT_COLUMNS.map((name) => names.indexOf(name));
+          at = KEPT_COLUMNS.map((name) => {
+            const idx = names.indexOf(name);
+            if (idx >= 0) return idx;
+            return name === "component" ? names.indexOf("class") : -1;
+          });
           continue;
         }
         const cells = line.split("\t");
         const row = {} as QueueRow;
         KEPT_COLUMNS.forEach((name, i) => {
-          row[name] = cells[at![i] ?? -1] ?? "";
+          const idx = at![i] ?? -1;
+          row[name] = idx >= 0 ? (cells[idx] ?? "") : name === "source" ? source : "";
         });
         if (statuses.includes(row.status)) heap.push(row);
       }

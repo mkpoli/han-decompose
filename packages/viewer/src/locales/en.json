@@ -66,6 +66,7 @@
   "basis.reference": "Reference",
   "basis.agree": "Agree",
   "basis.single": "Single",
+  "basis.kage": "KAGE",
   "basis.imported": "Imported",
   "basis.hand": "Hand",
   "help.component.forms": "The form is the cut chosen to stand for the component in a chain. Its basis says what the choice rests on.",

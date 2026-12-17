@@ -62,10 +62,10 @@
                 {@const cell = row.cells.find((c) => c.source === source)}
                 <div class="cell">
                   <h3 class="source" title={sourceOf(rel, source)?.name}>{source}</h3>
-                  {#each cell?.readings ?? [] as reading (reading.description)}
+                  {#each cell?.readings ?? [] as reading, idx (`${reading.description}|${reading.method.name}|${(reading.layer ?? []).join("~")}|${idx}`)}
                     <ReadingCard {reading} glyph={row.glyph} />
                   {/each}
-                  {#each cell?.skipped ?? [] as skipped (skipped.description)}
+                  {#each cell?.skipped ?? [] as skipped, idx (`${skipped.description}|${skipped.reason.code}|${idx}`)}
                     <SkippedCard {skipped} />
                   {/each}
                   {#if !cell?.readings.length && !cell?.skipped.length}<span class="muted dash">–</span>{/if}

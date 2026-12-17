@@ -77,6 +77,7 @@ export interface ReadingMethod {
 export interface Reading {
   glyph: string;
   subject: string;
+  layer?: string[];
   description: string;
   ids: string;
   tags?: string;
@@ -84,6 +85,7 @@ export interface Reading {
   opened?: { path: number[]; component: string; description: string; ids: string }[];
   method: ReadingMethod;
   complete: boolean;
+  chosen?: boolean;
   evidence?: Record<string, number>;
   cuts: Cut[];
 }
@@ -124,7 +126,7 @@ export interface FontEntry {
   licenceFile?: string;
   copyright: string;
   reservedNames?: string[];
-  style: "sans" | "serif" | "kaisho" | "fangsong" | "other";
+  style: "sans" | "serif" | "kaisho" | "fangsong" | "seal" | "other";
 }
 
 export interface FontsFile {
@@ -155,7 +157,7 @@ export interface SourcesFile {
 export interface FormEntry {
   cut: string;
   sig: string;
-  basis: "reference" | "agree" | "single" | "imported" | "hand";
+  basis: "reference" | "agree" | "single" | "kage" | "imported" | "hand";
   hosts?: number;
 }
 
@@ -193,6 +195,7 @@ export interface VerdictRow {
   cut_id: string;
   sig: string;
   verdict: "right" | "wrong";
+  style?: string;
   note: string;
   reviewer: string;
   at: string;

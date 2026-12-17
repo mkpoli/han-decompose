@@ -5,8 +5,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import type { Plugin } from "vite";
 import type { VerdictRow } from "../src/lib/format1";
+import { isCutIdV2 } from "../src/lib/ids.ts";
 import { parseTable } from "../src/lib/tsv.ts";
-import { allowedRequest, readVerdict, stamp, VERDICT_HEADER, verdictLine } from "./verdicts.ts";
+import { allowedRequest, readVerdict, stamp, verdictHeader, verdictLine } from "./verdicts.ts";
 
 const TYPES: Record<string, string> = {
   ".gz": "application/gzip",
@@ -85,11 +86,16 @@ function verdictApi(file: string) {
         const read = readVerdict(JSON.parse(await body(request)));
         if (!read.ok) return send(response, 400, { error: read.error });
         const row: VerdictRow = { ...read.value, reviewer: reviewer(), at: stamp(new Date()) };
+        let format2: boolean;
         if (!existsSync(file)) {
+          format2 = isCutIdV2(row.cut_id);
           mkdirSync(dirname(file), { recursive: true });
-          writeFileSync(file, VERDICT_HEADER);
+          writeFileSync(file, verdictHeader(format2));
+        } else {
+          const head = readFileSync(file, "utf8").split("\n", 1)[0] ?? "";
+          format2 = head.includes("@2.");
         }
-        appendFileSync(file, verdictLine(row));
+        appendFileSync(file, verdictLine(row, format2));
         return send(response, 200, row);
       } catch (error) {
         return send(response, 400, { error: String(error) });

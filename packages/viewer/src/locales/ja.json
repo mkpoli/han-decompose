@@ -66,6 +66,7 @@
   "basis.reference": "参照字形",
   "basis.agree": "他字一致",
   "basis.single": "単独",
+  "basis.kage": "KAGE",
   "basis.imported": "取り込み",
   "basis.hand": "手動",
   "help.component.forms": "代表字形とは、書体系列内でその部品を代表するものとして選ばれた分割のことです。根拠は、その選択が何に基づくかを示します。",
