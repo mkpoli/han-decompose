@@ -41,17 +41,18 @@
       ),
       Promise.all(
         chains.map(async (chain) => {
-          const file = await library(chain);
+          const [formFile, file] = await Promise.all([forms(chain), library(chain)]);
+          const formStyleCount = Object.keys(formFile?.styles?.[ref] ?? {}).length;
           const perStyle = file?.byStyle?.[ref];
-          if (perStyle && Object.keys(perStyle).length > 1) {
-            return Object.entries(perStyle)
+          if (perStyle && Object.keys(perStyle).length > 0) {
+            const entries = Object.entries(perStyle)
               .sort(([a], [b]) => (a === ref ? -1 : b === ref ? 1 : a.localeCompare(b)))
-              .filter(([, byPlace]) => Object.keys(byPlace).length > 0)
-              .map(([style, byPlace]) => ({
-                key: `${chain}|${style}`,
-                label: `${chain} · ${componentText(style)}`,
-                byPlace,
-              }));
+              .filter(([, byPlace]) => Object.keys(byPlace).length > 0);
+            return entries.map(([style, byPlace]) => ({
+              key: `${chain}|${style}`,
+              label: entries.length > 1 || style !== ref || formStyleCount > 1 ? `${chain} · ${componentText(style)}` : chain,
+              byPlace,
+            }));
           }
           const byPlace = file?.library[ref] ?? {};
           return Object.keys(byPlace).length ? [{ key: chain, label: chain, byPlace }] : [];

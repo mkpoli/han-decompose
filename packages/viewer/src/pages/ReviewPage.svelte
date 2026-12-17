@@ -39,9 +39,15 @@
     const [list, known] = await Promise.all([cutTableSources(rel), loadVerdicts()]);
     given = known;
     sources = list;
-    // The basis of a component's form, by chain and component.
+    // The basis of a component's form, by chain, component, and (for Format 2.0) style member.
     const map = new Map<string, string>();
-    for (const chain of Object.keys(rel.fonts.chains)) for (const [ref, form] of Object.entries((await forms(chain))?.forms ?? {})) map.set(`${chain}|${ref}`, form.basis);
+    for (const chain of Object.keys(rel.fonts.chains)) {
+      const file = await forms(chain);
+      for (const [ref, form] of Object.entries(file?.forms ?? {})) map.set(`${chain}|${ref}`, form.basis);
+      for (const [ref, styles] of Object.entries(file?.styles ?? {})) {
+        for (const [style, form] of Object.entries(styles)) map.set(`${chain}|${ref}|${style}`, form.basis);
+      }
+    }
     bases = map;
     if (list[0] && !source) source = list[0];
     await reload();
@@ -59,6 +65,7 @@
       entries = [];
       failure = t("review.failed");
     }
+    if (grain !== "all" && !entries.some((e) => e.grain === grain)) grain = "all";
     at = 0;
     shown = PAGE;
     busy = false;
@@ -68,7 +75,8 @@
   const decided = $derived(new Map(given.map((v) => [`${v.cut_id}|${v.sig}`, v.verdict])));
   const basisOf = (row: QueueRow): string => {
     const chain = current ? chainOf(current, row.font) : undefined;
-    return (chain && bases.get(`${chain}|${row.component}`)) || "none";
+    if (!chain) return "none";
+    return (row.member ? bases.get(`${chain}|${row.component}|${row.member}`) : undefined) ?? bases.get(`${chain}|${row.component}`) ?? "none";
   };
   const uniq = (column: "font" | "method" | "grain"): string[] => [...new Set(entries.map((e) => e[column]))].filter(Boolean).sort();
   const grains = $derived(uniq("grain"));
