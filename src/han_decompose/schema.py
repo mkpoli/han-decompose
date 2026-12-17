@@ -267,19 +267,24 @@ def cut_problems(cuts: Json, outlines: Json | None = None) -> list[str]:
                         from . import geometry as G
                         from .cutters.subpiece import contours_to_path
 
-                        if path not in seen_paths_geom:
-                            seen_paths_geom[path] = contours_to_path(cut_outline)
-                        if other not in seen_paths_geom:
-                            other_outline = seen_outlines[other]
-                            assert other_outline is not None
-                            seen_paths_geom[other] = contours_to_path(other_outline)
-                        pa, pb = seen_paths_geom[path], seen_paths_geom[other]
-                        inter = pathops.op(pa, pb, pathops.PathOp.INTERSECTION)
-                        inter.simplify()
-                        min_area = min(abs(pa.area), abs(pb.area))
-                        if abs(inter.area) > max(0.02 * min_area, G.EPS_AREA):
+                        try:
+                            if path not in seen_paths_geom:
+                                seen_paths_geom[path] = contours_to_path(cut_outline)
+                            if other not in seen_paths_geom:
+                                other_outline = seen_outlines[other]
+                                assert other_outline is not None
+                                seen_paths_geom[other] = contours_to_path(other_outline)
+                            pa, pb = seen_paths_geom[path], seen_paths_geom[other]
+                            inter = pathops.op(pa, pb, pathops.PathOp.INTERSECTION)
+                            inter.simplify()
+                            min_area = min(abs(pa.area), abs(pb.area))
+                            if abs(inter.area) > max(0.02 * min_area, G.EPS_AREA):
+                                out.append(
+                                    f"{cut['id']}: synthetic outline overlaps sibling at {I.path_text(other)}."
+                                )
+                        except pathops.PathOpsError:
                             out.append(
-                                f"{cut['id']}: synthetic outline overlaps sibling at {I.path_text(other)}."
+                                f"{cut['id']}: synthetic outline geometry failed intersection check."
                             )
             seen[path] = mine
             seen_outlines[path] = cut_outline
@@ -333,24 +338,27 @@ def cut_problems(cuts: Json, outlines: Json | None = None) -> list[str]:
                     for p in seen
                     if not any(other != p and _ancestor(other, p) for other in seen)
                 ]
-                cut_geoms = []
-                for p in leaf_paths:
-                    co = seen_outlines[p]
-                    if co is not None:
-                        cut_geoms.append(seen_paths_geom.get(p) or contours_to_path(co))
-                    else:
-                        cut_geoms.append(contours_to_path([drawn["contours"][i] for i in sorted(seen[p])]))
-                parent_outline = held_outline.get(I.cut_id(glyph, layer)) if layer else None
-                parent_geom = (
-                    contours_to_path(parent_outline)
-                    if parent_outline is not None
-                    else contours_to_path([drawn["contours"][i] for i in sorted(universe)])
-                )
-                merged_geom = G.union_of(cut_geoms)
-                xor = pathops.op(merged_geom, parent_geom, pathops.PathOp.XOR)
-                xor.simplify()
-                if abs(xor.area) > max(0.03 * abs(parent_geom.area), 2.0 * G.EPS_AREA):
-                    out.append(f"{glyph}: subpiece outlines do not reconstruct the layer's ink.")
+                try:
+                    cut_geoms = []
+                    for p in leaf_paths:
+                        co = seen_outlines[p]
+                        if co is not None:
+                            cut_geoms.append(seen_paths_geom.get(p) or contours_to_path(co))
+                        else:
+                            cut_geoms.append(contours_to_path([drawn["contours"][i] for i in sorted(seen[p])]))
+                    parent_outline = held_outline.get(I.cut_id(glyph, layer)) if layer else None
+                    parent_geom = (
+                        contours_to_path(parent_outline)
+                        if parent_outline is not None
+                        else contours_to_path([drawn["contours"][i] for i in sorted(universe)])
+                    )
+                    merged_geom = G.union_of(cut_geoms)
+                    xor = pathops.op(merged_geom, parent_geom, pathops.PathOp.XOR)
+                    xor.simplify()
+                    if abs(xor.area) > max(0.03 * abs(parent_geom.area), 2.0 * G.EPS_AREA):
+                        out.append(f"{glyph}: subpiece outlines do not reconstruct the layer's ink.")
+                except pathops.PathOpsError:
+                    out.append(f"{glyph}: subpiece outlines failed reconstruction check.")
     for selector, entries in cuts["drawn"].items():
         out += _drawn_problems(font, selector, entries, layers)
     for (glyph, _, structure), flags in chosen.items():

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import type { Cut } from "../src/lib/format1";
+import type { Contour, Cut } from "../src/lib/format1";
+import { outlinePath } from "../src/lib/path.ts";
 import { contourOwner, layers, nodeColour, nodeIndex, score, size } from "../src/lib/reading.ts";
 
 const cut = (id: string, path: number[], contours: number[], extra: Partial<Cut> = {}): Cut =>
@@ -39,4 +40,37 @@ test("a cut is ranked by fit, or by match where it has no fit, and sized by area
   expect(score({})).toBeUndefined();
   expect(size({ area: 12, box: [0, 0, 10, 20] })).toBe(12);
   expect(size({ box: [0, 0, 10, 20] })).toBe(200);
+});
+
+test("sub-piece sibling cuts sharing parent contours both emit their synthetic outlines", () => {
+  const top: Contour[] = [["MLLL", [0, 50000, 10000, 50000, 10000, 80000, 0, 80000]]];
+  const bot: Contour[] = [["MLLL", [0, 10000, 10000, 10000, 10000, 40000, 0, 40000]]];
+  const sub = {
+    cuts: [
+      cut("top", [0], [0], { outline: top }),
+      cut("bot", [1], [0], { outline: bot }),
+    ],
+  };
+  const out = layers(sub);
+  expect(out.map((l) => [l.cut.id, l.outline])).toEqual([
+    ["top", top],
+    ["bot", bot],
+  ]);
+  expect(outlinePath(top)).toBe("M0 -500L100 -500L100 -800L0 -800Z");
+
+  // Ancestor-owned unclaimed contours stay visible alongside synthetic siblings elsewhere.
+  const partial = {
+    cuts: [
+      cut("p0", [0], [0, 1]),
+      cut("p00", [0, 0], [0]),
+      cut("s10", [1, 0], [2], { outline: top }),
+      cut("s11", [1, 1], [2], { outline: bot }),
+    ],
+  };
+  expect(layers(partial).map((l) => [l.cut.id, l.contours, Boolean(l.outline)])).toEqual([
+    ["p0", [1], false],
+    ["p00", [0], false],
+    ["s10", [2], true],
+    ["s11", [2], true],
+  ]);
 });

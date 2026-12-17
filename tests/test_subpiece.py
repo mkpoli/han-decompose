@@ -3,7 +3,7 @@ import pytest
 
 from han_decompose import descriptions
 from han_decompose import geometry as G
-from han_decompose.cutters import deal, subpiece
+from han_decompose.cutters import deal, subpiece, survey
 from han_decompose.pieces import Drawing, Glyph, assemble
 from han_decompose.schema import Json, problems
 
@@ -175,3 +175,43 @@ def test_deal_subpiece_recovers_real_fused_noto_gu() -> None:
     # Ten (十) spans most of the em width (~895u), not 1/100th scale.
     shi_box = rows[0]["cuts"][0]["box"]
     assert shi_box[2] - shi_box[0] > 500.0
+
+
+def test_survey_allow_subpiece_recovers_fused_gu() -> None:
+    """`survey.survey(..., allow_subpiece=True)` recovers fused `古` that piece-grain skips."""
+    table = _cached_table()
+    drawing = Drawing(pinned_face(FONT))
+    glyph = drawing.glyph("U+53E4")
+    if glyph is None or len(glyph.pieces) >= 2:
+        pytest.skip("This font does not fuse 古 into a single piece.")
+
+    skipped = list(survey.survey(table, [drawing], "口", only=["古"]))
+    assert len(skipped) == 1 and skipped[0].readings is None
+
+    recovered = list(survey.survey(table, [drawing], "口", only=["古"], allow_subpiece=True))
+    assert len(recovered) == 1 and recovered[0].readings is not None
+    assert recovered[0].readings[0]["method"]["grain"] == "subpiece"
+    assert any("outline" in c for c in recovered[0].readings[0]["cuts"])
+
+
+def test_subpiece_survey_emits_only_schema_valid_readings() -> None:
+    """Every reading emitted by `grain='subpiece'` passes `schema.problems` without PathOpsError
+    or ink reconstruction drift (regression for 匳, 卭, 叩)."""
+    from han_decompose.store import Store
+
+    table = _cached_table()
+    drawing = Drawing(pinned_face(FONT))
+    for char, target in (("匳", "匚"), ("卭", "工"), ("叩", "口")):
+        store = Store()
+        for outcome in survey.survey(table, [drawing], target, only=[char], holds={char}, grain="subpiece"):
+            if outcome.readings is not None:
+                for row in outcome.readings:
+                    store.reading(row)
+                for glyph_id, record in outcome.glyphs.items():
+                    font, selector = glyph_id.split("/", 1)
+                    store.record(font, selector, record)
+        files = dict(store.files())
+        for name, cut_file in files.items():
+            if name.startswith("cuts/"):
+                outlines_file = files[name.replace("cuts/", "outlines/")]
+                assert problems("cuts", cut_file, outlines_file) == [], f"{char}: {name}"

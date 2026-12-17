@@ -39,6 +39,8 @@
   "status.reviewed-wrong": "Reviewed wrong",
   "grain.piece": "Piece",
   "grain.contour": "Contour",
+  "grain.subpiece": "Sub-piece",
+  "grain.stroke": "Stroke",
   "reading.complete": "Complete",
   "reading.partial": "Partial",
   "reading.noCuts": "No cuts",

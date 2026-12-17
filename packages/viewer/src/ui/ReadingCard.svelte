@@ -14,7 +14,15 @@
   let hot = $state<string | null>(null);
   const index = $derived(nodeIndex(reading));
   const colour = (cut: Cut): string => nodeColour(index.get(pathKey(cut.path)) ?? 0);
-  const paints = $derived<Paint[]>(layers(reading).map((l) => ({ id: l.cut.id, contours: l.contours, refused: isRefused(l.cut), colour: colour(l.cut) })));
+  const paints = $derived<Paint[]>(
+    layers(reading).map((l) => ({
+      id: l.cut.id,
+      contours: l.contours,
+      outline: l.outline,
+      refused: isRefused(l.cut),
+      colour: colour(l.cut),
+    }))
+  );
   const rows = $derived(byPath(reading.cuts));
   const evidence = (cut: Cut): [string, number][] => {
     const e = cut.evidence ?? {};

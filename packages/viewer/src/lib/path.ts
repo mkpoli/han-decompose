@@ -55,6 +55,11 @@ export function contourPath([commands, points]: Contour): string {
   return `${out}Z`;
 }
 
+/** Explicit synthetic contours as one path (for sub-piece cuts at a seam). */
+export function outlinePath(contours: readonly Contour[]): string {
+  return contours.map(contourPath).join("");
+}
+
 /** Several contours as one path, so that counters inside the set cut out of it. */
 export function contoursPath(glyph: Glyph, indices?: Iterable<number>): string {
   const wanted = indices ? [...indices] : glyph.contours.map((_, i) => i);

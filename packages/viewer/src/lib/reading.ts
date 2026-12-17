@@ -1,5 +1,5 @@
 /** Reading a reading: which cut owns which contour, and the colour of each node. */
-import type { Cut, Reading } from "./format1";
+import type { Contour, Cut, Reading } from "./format1";
 
 export const NODE_COLOURS = 8;
 
@@ -41,15 +41,49 @@ export function contourOwner(reading: Pick<Reading, "cuts">): Map<number, Cut> {
 export interface Layer {
   cut: Cut;
   contours: number[];
+  outline?: Contour[];
 }
 
-/** The contours each cut paints, so that a contour is painted once: by the deepest cut that holds it. */
+function isAncestor(ancestor: number[], descendant: number[]): boolean {
+  return ancestor.length < descendant.length && ancestor.every((v, i) => descendant[i] === v);
+}
+
+/** The contours each cut paints, so that a contour is painted once: by the deepest cut that holds it.
+ *  When a leaf cut carries a synthetic `outline` (sub-piece cut), it paints its own outline directly
+ *  even when sibling cuts share the same parent contour index, while ordinary cuts preserve
+ *  deepest-owner assignment for any contours not claimed by a deeper cut. */
 export function layers(reading: Pick<Reading, "cuts">): Layer[] {
+  const ordered = byPath(reading.cuts);
+  const syntheticLeaves = ordered.filter(
+    (cut) =>
+      Boolean(cut.outline && cut.outline.length > 0) &&
+      !ordered.some((other) => other !== cut && isAncestor(cut.path, other.path)),
+  );
+  if (syntheticLeaves.length === 0) {
+    const owner = contourOwner(reading);
+    const by = new Map<string, Layer>();
+    for (const cut of ordered) by.set(cut.id, { cut, contours: [] });
+    for (const [index, cut] of [...owner].sort((a, b) => a[0] - b[0])) by.get(cut.id)?.contours.push(index);
+    return [...by.values()].filter((l) => l.contours.length > 0);
+  }
+  const syntheticIds = new Set(syntheticLeaves.map((c) => c.id));
+  const syntheticContours = new Set<number>();
+  for (const cut of syntheticLeaves) for (const idx of cut.contours) syntheticContours.add(idx);
+
   const owner = contourOwner(reading);
   const by = new Map<string, Layer>();
-  for (const cut of byPath(reading.cuts)) by.set(cut.id, { cut, contours: [] });
-  for (const [index, cut] of [...owner].sort((a, b) => a[0] - b[0])) by.get(cut.id)?.contours.push(index);
-  return [...by.values()].filter((l) => l.contours.length > 0);
+  for (const cut of ordered) {
+    if (syntheticIds.has(cut.id)) {
+      by.set(cut.id, { cut, contours: cut.contours, outline: cut.outline });
+    } else {
+      by.set(cut.id, { cut, contours: [] });
+    }
+  }
+  for (const [index, cut] of [...owner].sort((a, b) => a[0] - b[0])) {
+    if (syntheticContours.has(index) || syntheticIds.has(cut.id)) continue;
+    by.get(cut.id)?.contours.push(index);
+  }
+  return [...by.values()].filter((l) => (l.outline && l.outline.length > 0) || l.contours.length > 0);
 }
 
 export const isRefused = (cut: Cut): boolean => cut.status === "refused";
@@ -67,6 +101,7 @@ export function size(cut: Pick<Cut, "area" | "box">): number {
 export interface Paint {
   id: string;
   contours: number[];
+  outline?: readonly Contour[];
   colour?: string;
   refused?: boolean;
 }

@@ -52,6 +52,7 @@ export interface Cut {
   component: string;
   text: string;
   contours: number[];
+  outline?: Contour[];
   box: Box;
   frame?: Box;
   gap?: number;
@@ -69,7 +70,7 @@ export interface ReadingMethod {
   tool?: string;
   version?: string;
   commit?: string;
-  grain?: "piece" | "contour";
+  grain?: "piece" | "contour" | "subpiece" | "stroke";
   guide?: string;
 }
 
