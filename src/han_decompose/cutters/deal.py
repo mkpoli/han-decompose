@@ -25,7 +25,8 @@ from ..descriptions import Description
 from ..ids import Node, leaves, walk
 from ..pieces import Drawing, Glyph
 from ..schema import Json
-from . import reading
+from ..schema import box as contour_box
+from . import reading, subpiece
 
 #: Cells across the square a shape is fingerprinted on, and samples per cell.
 GRID = 16
@@ -240,21 +241,44 @@ class Cutter:
         drawings: Sequence[Drawing],
         glyph_of: Callable[[str], str | None],
         grain: Literal["piece", "contour"] = "piece",
+        *,
+        units: Sequence[G.Path] | None = None,
+        unit_members: Sequence[Sequence[int]] | None = None,
+        synthetic_units: frozenset[int] = frozenset(),
     ):
         if not drawings or drawings[0].id != glyph.font:
             raise ValueError(f"The fonts a component is looked for in start with the glyph's own, {glyph.font}.")
         self.glyph, self.drawings, self.glyph_of = glyph, drawings, glyph_of
         self.grain: Literal["piece", "contour"] = grain
-        self.pieces = glyph.paths if grain == "contour" else glyph.pieces
-        self._unit_edges = glyph.contour_edges if grain == "contour" else glyph.edges
+        self.pieces = list(units) if units is not None else (glyph.paths if grain == "contour" else glyph.pieces)
+        self._unit_members = (
+            [list(m) for m in unit_members] if unit_members is not None else None
+        )
+        self._synthetic_units = synthetic_units
+        self._custom_edges: dict[int, G.Array] = {}
+        if units is not None:
+            self._unit_edges: Callable[[int], G.Array] = self._cached_custom_edges
+        else:
+            self._unit_edges = glyph.contour_edges if grain == "contour" else glyph.edges
         self._prints: dict[tuple[int, ...], G.Array] = {}
         self._boxes: dict[tuple[int, ...], G.Box] = {}
         #: The weakest agreement at each node dealt, and the margin it was won by.
         self.marks: list[float] = []
         self.margins: list[float] = []
 
+    def _cached_custom_edges(self, index: int) -> G.Array:
+        if index not in self._custom_edges:
+            self._custom_edges[index] = G.edges_of(self.pieces[index])
+        return self._custom_edges[index]
+
+    def has_synthetic(self, group: Sequence[int]) -> bool:
+        """Whether `group` includes any sub-piece split from a fused contour."""
+        return any(index in self._synthetic_units for index in group)
+
     def contours_of(self, group: Sequence[int]) -> list[int]:
         """The font contour indices owned by `group`."""
+        if self._unit_members is not None:
+            return sorted({c for index in group for c in self._unit_members[index]})
         return sorted(group) if self.grain == "contour" else self.glyph.contours_of(group)
 
     def group_print(self, group: Sequence[int]) -> G.Array:
@@ -606,18 +630,17 @@ def cutter_for(
     return Cutter(glyph, drawings, glyph_of, grain=grain)
 
 
-def _read_grain(
+def _read_with_cutter(
+    cutter: Cutter,
     glyph: Glyph,
-    drawings: Sequence[Drawing],
     description: Description,
     root: Node,
     glyph_of: Callable[[str], str | None],
-    grain: Literal["piece", "contour"],
+    output_grain: str,
     whole: bool = True,
     gate: Gate | None = None,
     opener: Opener | None = None,
 ) -> list[Json]:
-    cutter = cutter_for(glyph, drawings, root, glyph_of, grain=grain)
     try:
         subject = glyph_of(description.subject) or description.subject
         hands = cutter.cut(root, list(range(len(cutter.pieces))), opener, (subject,))
@@ -640,18 +663,49 @@ def _read_grain(
     paths = {id(node): path for path, node in walk(root)}
     groups = {paths[id(node)]: group for node, group in hands}
     held = {path: cutter.contours_of(group) for path, group in groups.items()}
+    cut_outlines: dict[tuple[int, ...], list[list[object]] | None] = {
+        path: (
+            [
+                [letters, points]
+                for letters, points in subpiece.path_to_contours(
+                    G.union_of([cutter.pieces[i] for i in group])
+                )
+            ]
+            if cutter.has_synthetic(group)
+            else None
+        )
+        for path, group in groups.items()
+    }
+    cut_boxes: dict[tuple[int, ...], list[float]] = {}
+    for path in groups:
+        co = cut_outlines[path]
+        cut_boxes[path] = (
+            contour_box(co, range(len(co))) if co is not None else contour_box(glyph.contours, held[path])
+        )
+
+    def _frame_for(path: tuple[int, ...]) -> list[float]:
+        siblings = [other for other in groups if other[: len(path) - 1] == path[:-1]]
+        if any(cut_outlines.get(other) is not None for other in siblings):
+            boxes = [cut_boxes[other] for other in siblings]
+            return [
+                min(b[0] for b in boxes),
+                min(b[1] for b in boxes),
+                max(b[2] for b in boxes),
+                max(b[3] for b in boxes),
+            ]
+        return reading.frame(glyph, [held[other] for other in siblings])
+
     cuts = []
     for node, group in hands:
         path = paths[id(node)]
         area = (
             abs(G.ink_of([cutter.pieces[index] for index in group]).area)
-            if grain == "contour"
+            if cutter.grain == "contour"
             else sum(abs(cutter.pieces[index].area) for index in group)
         )
         more: Json = {"area": reading.number(area, 2)}
         if path:
-            under = [indices for other, indices in held.items() if other[: len(path) - 1] == path[:-1]]
-            more["frame"] = reading.frame(glyph, under)
+            more["frame"] = _frame_for(path)
         checks: Json = {}
         calibrated: str | Literal[False] = False
         mark = cutter.agreement(node, group)
@@ -670,7 +724,14 @@ def _read_grain(
             more["checks"] = checks
             more["calibrated"] = calibrated
         status = "accepted" if all(check["pass"] for check in checks.values()) else "refused"
-        cuts.append(reading.cut(glyph, description, root, path, node, held[path], status, **more))
+        cut_outline = (
+            subpiece.path_to_contours(G.union_of([cutter.pieces[index] for index in group]))
+            if cutter.has_synthetic(group)
+            else None
+        )
+        cuts.append(
+            reading.cut(glyph, description, root, path, node, held[path], status, outline=cut_outline, **more)
+        )
     # A node opened into a layer is a cut of the layer above, holding what its parts hold.
     for path, node in walk(root):
         if path and node.opened is not None:
@@ -678,18 +739,125 @@ def _read_grain(
             below = cutter.contours_of(units)
             area = (
                 abs(G.ink_of([cutter.pieces[index] for index in units]).area)
-                if grain == "contour"
+                if cutter.grain == "contour"
                 else sum(abs(cutter.pieces[index].area) for index in units)
             )
             more = {"area": reading.number(area, 2)}
-            under = [indices for other, indices in held.items() if other[: len(path) - 1] == path[:-1]]
-            more["frame"] = reading.frame(glyph, under)
-            cuts.append(reading.cut(glyph, description, root, path, node, below, "accepted", **more))
-    return reading.reading(glyph, description, root, "deal", grain, cuts, evidence)
+            more["frame"] = _frame_for(path)
+            cut_outline = (
+                subpiece.path_to_contours(G.union_of([cutter.pieces[index] for index in units]))
+                if cutter.has_synthetic(units)
+                else None
+            )
+            cuts.append(
+                reading.cut(glyph, description, root, path, node, below, "accepted", outline=cut_outline, **more)
+            )
+    return reading.reading(glyph, description, root, "deal", output_grain, cuts, evidence)
+
+
+def _read_grain(
+    glyph: Glyph,
+    drawings: Sequence[Drawing],
+    description: Description,
+    root: Node,
+    glyph_of: Callable[[str], str | None],
+    grain: Literal["piece", "contour"],
+    whole: bool = True,
+    gate: Gate | None = None,
+    opener: Opener | None = None,
+) -> list[Json]:
+    cutter = cutter_for(glyph, drawings, root, glyph_of, grain=grain)
+    return _read_with_cutter(cutter, glyph, description, root, glyph_of, grain, whole=whole, gate=gate, opener=opener)
+
+
+_SUBPIECE_RETRY_CODES = frozenset({"too-few-pieces", "layout-mismatch", "no-enclosure", "unlike-element"})
+
+
+def _clone_tree(node: Node) -> Node:
+    return Node(
+        node.text,
+        node.operator,
+        [_clone_tree(child) for child in node.children],
+        opened=node.opened,
+    )
+
+
+def _read_subpiece(
+    glyph: Glyph,
+    drawings: Sequence[Drawing],
+    description: Description,
+    root: Node,
+    glyph_of: Callable[[str], str | None],
+    whole: bool = True,
+    gate: Gate | None = None,
+    opener: Opener | None = None,
+    *,
+    max_splits: int = 6,
+) -> list[Json]:
+    """Attempt to deal a fused glyph by splitting one fused piece at a concave neck chord."""
+    if not glyph.pieces:
+        raise Skipped("no-ink", "the glyph draws no ink")
+    if not glyph.tiles:
+        raise Skipped("does-not-tile", "the pieces do not add up to the glyph the font draws")
+    need = len(leaves(root))
+    best_rank: tuple[bool, float] = (False, -1.0)
+    best_rows: list[Json] | None = None
+    # Try splitting the largest pieces first, since fused components reside in them.
+    order = sorted(range(len(glyph.pieces)), key=lambda i: -abs(glyph.pieces[i].area))
+    for piece_index in order:
+        splits = subpiece.subpiece_candidates(glyph.pieces[piece_index], max_splits=max_splits)
+        for split in splits:
+            units: list[G.Path] = []
+            unit_members: list[list[int]] = []
+            synthetic: set[int] = set()
+            for idx, piece in enumerate(glyph.pieces):
+                if idx == piece_index:
+                    for part in split.parts:
+                        synthetic.add(len(units))
+                        units.append(part)
+                        unit_members.append(list(glyph.members[piece_index]))
+                else:
+                    units.append(piece)
+                    unit_members.append(list(glyph.members[idx]))
+            if len(units) < need:
+                continue
+            cutter = Cutter(
+                glyph,
+                drawings,
+                glyph_of,
+                grain="piece",
+                units=units,
+                unit_members=unit_members,
+                synthetic_units=frozenset(synthetic),
+            )
+            try:
+                rows = _read_with_cutter(
+                    cutter,
+                    glyph,
+                    description,
+                    _clone_tree(root),
+                    glyph_of,
+                    "subpiece",
+                    whole=whole,
+                    gate=gate,
+                    opener=opener,
+                )
+            except Skipped:
+                continue
+            all_accepted = all(bool(r.get("chosen", False)) for r in rows)
+            ev = rows[0].get("evidence") or {}
+            score = float(ev.get("redrawn", ev.get("likeness", 0.0)))
+            rank = (all_accepted, score)
+            if rank > best_rank:
+                best_rank = rank
+                best_rows = rows
+    if best_rows is None:
+        raise Skipped("too-few-pieces", "no sub-piece neck cut yielded a valid reading")
+    return best_rows
 
 
 Grain = Literal["piece", "contour"]
-GrainChoice = Literal["piece", "contour", "auto"]
+GrainChoice = Literal["piece", "contour", "subpiece", "auto"]
 
 
 def read(
@@ -702,17 +870,35 @@ def read(
     gate: Gate | None = None,
     opener: Opener | None = None,
     grain: GrainChoice = "piece",
+    *,
+    allow_subpiece: bool = False,
 ) -> list[Json]:
     """One glyph read under a tree: every leaf with the contours dealt to it, as the readings of
     its layers (`reading.reading`).
 
     `grain` chooses whether to deal merged pieces (`piece`), individual font contours (`contour`),
-    or the grain declared in the font's registry row (`auto`, per `docs/design.md`, 2.6).
+    neck-cut sub-pieces (`subpiece`), or the grain declared in the font's registry row (`auto`,
+    per `docs/design.md`, 2.6). When `allow_subpiece=True`, a fused glyph that fails piece/contour
+    dealing falls back to `subpiece` neck cutting.
     """
     for node in leaves(root):
         try:
             I.component_of(node.text)
         except ValueError as error:
             raise Skipped("unnamed-component", f"{error}") from error
+    if grain == "subpiece":
+        return _read_subpiece(glyph, drawings, description, root, glyph_of, whole=whole, gate=gate, opener=opener)
     resolved: Grain = ("contour" if glyph.grain == "contour" else "piece") if grain == "auto" else grain
-    return _read_grain(glyph, drawings, description, root, glyph_of, resolved, whole=whole, gate=gate, opener=opener)
+    try:
+        return _read_grain(
+            glyph, drawings, description, root, glyph_of, resolved, whole=whole, gate=gate, opener=opener
+        )
+    except Skipped as error:
+        if allow_subpiece and error.code in _SUBPIECE_RETRY_CODES:
+            try:
+                return _read_subpiece(
+                    glyph, drawings, description, root, glyph_of, whole=whole, gate=gate, opener=opener
+                )
+            except Skipped:
+                raise error from None
+        raise

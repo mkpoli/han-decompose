@@ -1,0 +1,562 @@
+"""Sub-piece neck cutting for fused glyphs in static fonts.
+
+Static fonts merge overlapping strokes of adjacent components into a single closed outline, so
+piece-grain and contour-grain dealing cannot separate them. This module detects concave notches on
+a fused piece's outer boundary, pairs candidate neck chords that stay strictly inside the ink, and
+splits the piece along a chord with watertight `skia-pathops` boolean operations (exact Bezier
+curves preserved everywhere except the straight neck seam).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+import numpy as np
+import pathops
+from fontTools.pens.recordingPen import RecordingPen
+
+from .. import geometry as G
+from ..outline import Contour, Q, commands
+from ..pieces import pieces_of
+
+#: Minimum reflex turn angle (radians) to qualify as a concave notch.
+MIN_NOTCH_TURN = math.radians(20.0)
+#: Minimum reflex turn angle (radians) for single-notch T-junction raycasting.
+MIN_RAY_TURN = math.radians(25.0)
+#: Local arc window (em-units) for smoothing incoming/outgoing tangents at a boundary vertex.
+TANGENT_WINDOW = 18.0
+#: Maximum arc distance (em-units) within which adjacent reflex vertices merge into one notch.
+NOTCH_CLUSTER_ARC = 24.0
+#: Minimum and default maximum neck chord length (em-units).
+MIN_NECK_LENGTH = 6.0
+MAX_NECK_LENGTH = 220.0
+#: Minimum boundary arc length (em-units) on each side of a valid neck cut.
+MIN_ARC_SEPARATION = 55.0
+#: Half-width (em-units) of the temporary cutting slit before watertight sliver reattachment.
+SLIT_HALF_WIDTH = 0.25
+#: Extension (em-units) past each chord endpoint so the slit cleanly severs the outer boundary.
+SLIT_EXTEND = 1.5
+
+
+@dataclass(frozen=True)
+class Notch:
+    """A concave corner on an outer contour ring, with its inward bisector unit vector."""
+
+    point: tuple[float, float]
+    index: int
+    arc: float
+    turn: float
+    bisector: tuple[float, float]
+
+
+@dataclass(frozen=True)
+class Neck:
+    """A candidate cutting chord inside a fused piece, ranked by `score` (lower is better)."""
+
+    p0: tuple[float, float]
+    p1: tuple[float, float]
+    length: float
+    score: float
+
+
+@dataclass(frozen=True)
+class SubPieceSplit:
+    """One watertight split of a fused piece along `chord` into two or more sub-pieces."""
+
+    chord: tuple[tuple[float, float], tuple[float, float]]
+    parts: list[G.Path]
+
+
+def _ring_array(ring: Sequence[tuple[float, float]]) -> G.Array:
+    """Closed polyline without the duplicate closing vertex, as an `(N, 2)` float64 array."""
+    pts = np.asarray(ring, dtype=np.float64)
+    if len(pts) > 1 and np.allclose(pts[0], pts[-1]):
+        pts = pts[:-1]
+    return pts
+
+
+def _signed_area(pts: G.Array) -> float:
+    """Signed area of a closed polygon (`> 0` for CCW in y-up coordinates)."""
+    if len(pts) < 3:
+        return 0.0
+    nxt = np.roll(pts, -1, axis=0)
+    return float(0.5 * np.sum(pts[:, 0] * nxt[:, 1] - nxt[:, 0] * pts[:, 1]))
+
+
+def _arc_lengths(pts: G.Array) -> tuple[G.Array, float]:
+    """Cumulative arc length at each vertex and total perimeter of a closed polygon."""
+    nxt = np.roll(pts, -1, axis=0)
+    seg = np.hypot(nxt[:, 0] - pts[:, 0], nxt[:, 1] - pts[:, 1])
+    cum = np.concatenate(([0.0], np.cumsum(seg[:-1])))
+    return cum, float(seg.sum())
+
+
+def _sample_at_arc(pts: G.Array, cum: G.Array, perim: float, target: float) -> tuple[float, float]:
+    """Point along the closed polyline at wrapped arc distance `target`."""
+    s = target % perim
+    idx = int(np.searchsorted(cum, s, side="right")) - 1
+    idx = max(0, min(idx, len(pts) - 1))
+    nxt = (idx + 1) % len(pts)
+    s0 = float(cum[idx])
+    s1 = float(cum[nxt]) if nxt > 0 else perim
+    span = max(s1 - s0, 1e-9)
+    t = (s - s0) / span
+    p0, p1 = pts[idx], pts[nxt]
+    return (float(p0[0] + (p1[0] - p0[0]) * t), float(p0[1] + (p1[1] - p0[1]) * t))
+
+
+def find_notches(
+    ring: Sequence[tuple[float, float]],
+    *,
+    min_turn: float = MIN_NOTCH_TURN,
+    window: float = TANGENT_WINDOW,
+) -> list[Notch]:
+    """Detect concave (reflex) notch apexes on a closed outer ring."""
+    pts = _ring_array(ring)
+    if len(pts) < 4:
+        return []
+    if _signed_area(pts) < 0:
+        pts = pts[::-1].copy()
+    cum, perim = _arc_lengths(pts)
+    if perim < 4.0 * window:
+        return []
+
+    raw: list[Notch] = []
+    for i in range(len(pts)):
+        si = float(cum[i])
+        px, py = float(pts[i, 0]), float(pts[i, 1])
+        bx, by = _sample_at_arc(pts, cum, perim, si - window)
+        fx, fy = _sample_at_arc(pts, cum, perim, si + window)
+        vin_x, vin_y = px - bx, py - by
+        vout_x, vout_y = fx - px, fy - py
+        lin = math.hypot(vin_x, vin_y)
+        lout = math.hypot(vout_x, vout_y)
+        if lin < 1e-6 or lout < 1e-6:
+            continue
+        vin_x /= lin
+        vin_y /= lin
+        vout_x /= lout
+        vout_y /= lout
+        # Walking CCW, a right turn (cross < 0) is a concave notch; vin - vout points into ink.
+        cross = vin_x * vout_y - vin_y * vout_x
+        if cross >= 0:
+            continue
+        dot = max(-1.0, min(1.0, vin_x * vout_x + vin_y * vout_y))
+        turn = math.atan2(-cross, dot)
+        if turn < min_turn:
+            continue
+        bis_x, bis_y = vin_x - vout_x, vin_y - vout_y
+        blen = math.hypot(bis_x, bis_y)
+        if blen < 1e-6:
+            continue
+        raw.append(Notch((px, py), i, si, turn, (bis_x / blen, bis_y / blen)))
+
+    if not raw:
+        return []
+
+    # Merge contiguous reflex vertices within NOTCH_CLUSTER_ARC into one peak notch.
+    clusters: list[list[Notch]] = [[raw[0]]]
+    for notch in raw[1:]:
+        if notch.arc - clusters[-1][-1].arc <= NOTCH_CLUSTER_ARC:
+            clusters[-1].append(notch)
+        else:
+            clusters.append([notch])
+    if len(clusters) > 1 and (perim - clusters[-1][-1].arc) + clusters[0][0].arc <= NOTCH_CLUSTER_ARC:
+        clusters[0] = clusters[-1] + clusters[0]
+        clusters.pop()
+
+    return [max(cluster, key=lambda n: n.turn) for cluster in clusters]
+
+
+def _points_in_edges(xs: G.Array, ys: G.Array, edges: G.Array) -> np.ndarray:
+    """Vectorized even-odd point-in-polygon test against `(M, 4)` flattened edges."""
+    if not len(edges):
+        return np.zeros(len(xs), dtype=np.bool_)
+    x0, y0, x1, y1 = edges[:, 0], edges[:, 1], edges[:, 2], edges[:, 3]
+    out = np.zeros(len(xs), dtype=np.bool_)
+    for i in range(len(xs)):
+        y = float(ys[i])
+        hit = (y0 > y) != (y1 > y)
+        if not hit.any():
+            continue
+        xh = x0[hit] + (x1[hit] - x0[hit]) * (y - y0[hit]) / (y1[hit] - y0[hit])
+        out[i] = bool(int(np.count_nonzero(xh > float(xs[i]))) % 2 == 1)
+    return out
+
+
+def _chord_crosses_edges(p0: tuple[float, float], p1: tuple[float, float], edges: G.Array) -> bool:
+    """Whether the open interior of segment `(p0, p1)` properly crosses any boundary edge."""
+    if not len(edges):
+        return False
+    ax, ay = p0
+    bx, by = p1
+    dx, dy = bx - ax, by - ay
+    length = math.hypot(dx, dy)
+    if length < 1e-6:
+        return True
+    # Shrink chord slightly from endpoints so touching the boundary at p0/p1 is not flagged.
+    pad = min(2.0 / length, 0.15)
+    t_lo, t_hi = pad, 1.0 - pad
+    cx, cy = edges[:, 0], edges[:, 1]
+    ex, ey = edges[:, 2] - cx, edges[:, 3] - cy
+    denom = dx * ey - dy * ex
+    valid = np.abs(denom) > 1e-9
+    if not valid.any():
+        return False
+    qpx = cx[valid] - ax
+    qpy = cy[valid] - ay
+    d_v = denom[valid]
+    t = (qpx * ey[valid] - qpy * ex[valid]) / d_v
+    u = (qpx * dy - qpy * dx) / d_v
+    return bool(np.any((t > t_lo) & (t < t_hi) & (u > 1e-4) & (u < 1.0 - 1e-4)))
+
+
+def _chord_inside_piece(p0: tuple[float, float], p1: tuple[float, float], edges: G.Array, samples: int = 9) -> bool:
+    """Whether segment `(p0, p1)` stays strictly inside the piece's ink without crossing any edge."""
+    if _chord_crosses_edges(p0, p1, edges):
+        return False
+    ts = np.linspace(0.1, 0.9, samples)
+    xs = p0[0] + (p1[0] - p0[0]) * ts
+    ys = p0[1] + (p1[1] - p0[1]) * ts
+    return bool(np.all(_points_in_edges(xs, ys, edges)))
+
+
+def _arc_distance(a: float, b: float, perim: float) -> float:
+    diff = abs(a - b) % perim
+    return min(diff, perim - diff)
+
+
+def _ray_hit_ring(
+    origin: tuple[float, float],
+    direction: tuple[float, float],
+    pts: G.Array,
+    cum: G.Array,
+    perim: float,
+    origin_arc: float,
+    max_length: float,
+    min_arc: float,
+) -> tuple[tuple[float, float], float] | None:
+    """Nearest intersection of a ray from `origin` along `direction` with the closed ring `pts`."""
+    ox, oy = origin
+    dx, dy = direction
+    nxt = np.roll(pts, -1, axis=0)
+    ex = nxt[:, 0] - pts[:, 0]
+    ey = nxt[:, 1] - pts[:, 1]
+    denom = dx * ey - dy * ex
+    valid = np.abs(denom) > 1e-9
+    if not valid.any():
+        return None
+    qpx = pts[valid, 0] - ox
+    qpy = pts[valid, 1] - oy
+    d_v = denom[valid]
+    t = (qpx * ey[valid] - qpy * ex[valid]) / d_v
+    u = (qpx * dy - qpy * dx) / d_v
+    mask = (t >= MIN_NECK_LENGTH) & (t <= max_length) & (u >= 0.0) & (u <= 1.0)
+    if not mask.any():
+        return None
+    idxs = np.nonzero(valid)[0][mask]
+    ts = t[mask]
+    us = u[mask]
+    order = np.argsort(ts)
+    for k in order:
+        seg_idx = int(idxs[k])
+        dist = float(ts[k])
+        u_val = float(us[k])
+        seg_len = float(np.hypot(ex[seg_idx], ey[seg_idx]))
+        hit_arc = float(cum[seg_idx]) + u_val * seg_len
+        if _arc_distance(origin_arc, hit_arc, perim) < min_arc:
+            continue
+        return ((ox + dx * dist, oy + dy * dist), dist)
+    return None
+
+
+def candidate_necks(
+    piece: G.Path,
+    *,
+    max_length: float = MAX_NECK_LENGTH,
+    min_arc: float = MIN_ARC_SEPARATION,
+) -> list[Neck]:
+    """Find and rank candidate cutting chords inside `piece` from its concave notches."""
+    rings = G.rings_of(piece)
+    if not rings:
+        return []
+    edges = G.edges_of(piece)
+    if not len(edges):
+        return []
+
+    # Pick outer ring(s): the ring with largest absolute area is the piece's outer boundary.
+    ring_arrays = [_ring_array(r) for r in rings]
+    areas = [abs(_signed_area(a)) for a in ring_arrays]
+    outer_idx = int(np.argmax(areas))
+    outer = ring_arrays[outer_idx]
+    if _signed_area(outer) < 0:
+        outer = outer[::-1].copy()
+    cum, perim = _arc_lengths(outer)
+    notches = find_notches(outer.tolist())
+    if not notches:
+        return []
+
+    raw: list[Neck] = []
+    # 1. Notch-to-notch pairs on the outer boundary.
+    for i in range(len(notches)):
+        ni = notches[i]
+        for j in range(i + 1, len(notches)):
+            nj = notches[j]
+            if _arc_distance(ni.arc, nj.arc, perim) < min_arc:
+                continue
+            dx = nj.point[0] - ni.point[0]
+            dy = nj.point[1] - ni.point[1]
+            dist = math.hypot(dx, dy)
+            if dist < MIN_NECK_LENGTH or dist > max_length:
+                continue
+            ux, uy = dx / dist, dy / dist
+            align_i = ni.bisector[0] * ux + ni.bisector[1] * uy
+            align_j = -(nj.bisector[0] * ux + nj.bisector[1] * uy)
+            if align_i < 0.05 or align_j < 0.05:
+                continue
+            if not _chord_inside_piece(ni.point, nj.point, edges):
+                continue
+            score = dist / (0.65 + 0.35 * 0.5 * (align_i + align_j))
+            raw.append(Neck(ni.point, nj.point, dist, score))
+
+    # 2. Single-notch to opposite-wall chords for T-junctions.
+    fan_angles = (0.0, -12.0, 12.0, -24.0, 24.0, -35.0, 35.0)
+    for ni in notches:
+        if ni.turn < MIN_RAY_TURN:
+            continue
+        bx, by = ni.bisector
+        best_hit: Neck | None = None
+        for deg in fan_angles:
+            rad = math.radians(deg)
+            c, s = math.cos(rad), math.sin(rad)
+            rx, ry = bx * c - by * s, bx * s + by * c
+            hit = _ray_hit_ring(ni.point, (rx, ry), outer, cum, perim, ni.arc, max_length, min_arc)
+            if hit is None:
+                continue
+            pt, dist = hit
+            if not _chord_inside_piece(ni.point, pt, edges):
+                continue
+            # Slight penalty vs true notch-to-notch pairs so double-notch necks rank first.
+            score = (dist * 1.15) / max(0.5, math.cos(rad))
+            if best_hit is None or score < best_hit.score:
+                best_hit = Neck(ni.point, pt, dist, score)
+        if best_hit is not None:
+            raw.append(best_hit)
+
+    raw.sort(key=lambda n: n.score)
+    kept: list[Neck] = []
+    for neck in raw:
+        duplicate = False
+        for other in kept:
+            d_same = max(
+                math.hypot(neck.p0[0] - other.p0[0], neck.p0[1] - other.p0[1]),
+                math.hypot(neck.p1[0] - other.p1[0], neck.p1[1] - other.p1[1]),
+            )
+            d_flip = max(
+                math.hypot(neck.p0[0] - other.p1[0], neck.p0[1] - other.p1[1]),
+                math.hypot(neck.p1[0] - other.p0[0], neck.p1[1] - other.p0[1]),
+            )
+            if min(d_same, d_flip) < 18.0:
+                duplicate = True
+                break
+        if not duplicate:
+            kept.append(neck)
+    return kept
+
+
+def _quad_path(points: Sequence[tuple[float, float]]) -> G.Path:
+    path = pathops.Path()
+    pen = path.getPen()
+    pen.moveTo(points[0])
+    for pt in points[1:]:
+        pen.lineTo(pt)
+    pen.closePath()
+    return path
+
+
+def split_at_chord(
+    piece: G.Path,
+    p0: tuple[float, float],
+    p1: tuple[float, float],
+    *,
+    min_part_area: float = G.EPS_AREA,
+) -> list[G.Path] | None:
+    """Split `piece` watertightly along segment `(p0, p1)` using `skia-pathops`.
+
+    Returns `None` if the chord does not disconnect `piece` into at least two valid sub-pieces.
+    """
+    dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+    length = math.hypot(dx, dy)
+    if length < 1e-6:
+        return None
+    ux, uy = dx / length, dy / length
+    nx, ny = -uy, ux
+
+    ax, ay = p0[0] - SLIT_EXTEND * ux, p0[1] - SLIT_EXTEND * uy
+    bx, by = p1[0] + SLIT_EXTEND * ux, p1[1] + SLIT_EXTEND * uy
+    hw = SLIT_HALF_WIDTH
+    slit = _quad_path(
+        [
+            (ax - hw * nx, ay - hw * ny),
+            (bx - hw * nx, by - hw * ny),
+            (bx + hw * nx, by + hw * ny),
+            (ax + hw * nx, ay + hw * ny),
+        ]
+    )
+
+    try:
+        diff = pathops.op(piece, slit, pathops.PathOp.DIFFERENCE)
+        diff.simplify()
+    except pathops.PathOpsError:
+        return None
+
+    parts = [p for p in pieces_of(diff) if abs(p.area) >= min_part_area]
+    if len(parts) < 2:
+        return None
+
+    # Reattach the two half-slivers to their respective sides so the split is watertight.
+    try:
+        sliver = pathops.op(piece, slit, pathops.PathOp.INTERSECTION)
+        sliver.simplify()
+    except pathops.PathOpsError:
+        return sorted(parts, key=G.piece_order)
+
+    if abs(sliver.area) > 1e-3:
+        pos_strip = _quad_path([(ax, ay), (bx, by), (bx + hw * nx, by + hw * ny), (ax + hw * nx, ay + hw * ny)])
+        neg_strip = _quad_path([(ax - hw * nx, ay - hw * ny), (bx - hw * nx, by - hw * ny), (bx, by), (ax, ay)])
+        mx, my = 0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])
+        part_edges = [G.edges_of(p) for p in parts]
+
+        for sign, strip in ((1.0, pos_strip), (-1.0, neg_strip)):
+            try:
+                half = pathops.op(sliver, strip, pathops.PathOp.INTERSECTION)
+                half.simplify()
+            except pathops.PathOpsError:
+                continue
+            if abs(half.area) <= 1e-3:
+                continue
+            probe_x = np.asarray([mx + sign * (hw + 0.6) * nx], dtype=np.float64)
+            probe_y = np.asarray([my + sign * (hw + 0.6) * ny], dtype=np.float64)
+            owner: int | None = None
+            for idx, edges in enumerate(part_edges):
+                if bool(_points_in_edges(probe_x, probe_y, edges)[0]):
+                    owner = idx
+                    break
+            if owner is None:
+                # Fallback: pick the part with largest bounding overlap with a nudged strip.
+                nudged = _quad_path(
+                    [
+                        (ax + sign * hw * nx, ay + sign * hw * ny),
+                        (bx + sign * hw * nx, by + sign * hw * ny),
+                        (bx + sign * (hw + 1.0) * nx, by + sign * (hw + 1.0) * ny),
+                        (ax + sign * (hw + 1.0) * nx, ay + sign * (hw + 1.0) * ny),
+                    ]
+                )
+                overlaps = []
+                for p in parts:
+                    try:
+                        ov = abs(pathops.op(p, nudged, pathops.PathOp.INTERSECTION).area)
+                    except pathops.PathOpsError:
+                        ov = 0.0
+                    overlaps.append(ov)
+                if max(overlaps) > 0:
+                    owner = overlaps.index(max(overlaps))
+            if owner is not None:
+                try:
+                    merged = G.union_of([parts[owner], half])
+                    if abs(merged.area) >= abs(parts[owner].area):
+                        parts[owner] = merged
+                except pathops.PathOpsError:
+                    pass
+
+    # Verify watertight reconstruction: no filled counters, no lost ink, and no overlapping parts.
+    orig_area = abs(piece.area)
+    tol = max(0.015 * orig_area, G.EPS_AREA)
+    sum_area = sum(abs(p.area) for p in parts)
+    if abs(sum_area - orig_area) > tol:
+        return None
+    try:
+        reconstructed = G.union_of(parts)
+        if abs(abs(reconstructed.area) - orig_area) > tol:
+            return None
+        xor = pathops.op(reconstructed, piece, pathops.PathOp.XOR)
+        xor.simplify()
+        if abs(xor.area) > max(0.02 * orig_area, G.EPS_AREA):
+            return None
+    except pathops.PathOpsError:
+        return None
+
+    return sorted(parts, key=G.piece_order)
+
+
+def subpiece_candidates(
+    piece: G.Path,
+    *,
+    max_splits: int = 8,
+    max_length: float = MAX_NECK_LENGTH,
+) -> list[SubPieceSplit]:
+    """Generate up to `max_splits` distinct watertight sub-piece splits of a fused `piece`."""
+    necks = candidate_necks(piece, max_length=max_length)
+    out: list[SubPieceSplit] = []
+    seen_sigs: set[tuple[tuple[int, ...], ...]] = set()
+    for neck in necks:
+        parts = split_at_chord(piece, neck.p0, neck.p1)
+        if parts is None:
+            continue
+        sig = tuple(tuple(int(round(v / 10.0)) for v in p.bounds) for p in parts)
+        if sig in seen_sigs:
+            continue
+        seen_sigs.add(sig)
+        out.append(SubPieceSplit((neck.p0, neck.p1), parts))
+        if len(out) >= max_splits:
+            break
+    return out
+
+
+def path_to_contours(path: G.Path) -> list[Contour]:
+    """Serialize a `pathops.Path` on the 1000-unit em to Schema 2.0 `[commands, points]` contours
+    quantized in hundredths of a unit (`Q = 100`)."""
+    pen = RecordingPen()
+    path.draw(pen)
+    return commands(pen.value, float(Q))
+
+
+def contours_to_path(contours: Sequence[Sequence[object]]) -> G.Path:
+    """Reconstruct a `pathops.Path` on the 1000-unit em from Schema 2.0 `[commands, points]`."""
+    import re
+
+    path = pathops.Path()
+    pen = path.getPen()
+    token_re = re.compile(r"M|L|C|Q([1-9][0-9]*)(\*?)")
+    scale = 1.0 / Q
+    for contour in contours:
+        cmd_str = str(contour[0])
+        raw_pts = contour[1]
+        assert isinstance(raw_pts, Sequence)
+        pts = [(float(raw_pts[i]) * scale, float(raw_pts[i + 1]) * scale) for i in range(0, len(raw_pts), 2)]
+        cursor = 0
+        for match in token_re.finditer(cmd_str):
+            tok = match.group(0)
+            if tok == "M":
+                pen.moveTo(pts[cursor])
+                cursor += 1
+            elif tok == "L":
+                pen.lineTo(pts[cursor])
+                cursor += 1
+            elif tok == "C":
+                pen.curveTo(pts[cursor], pts[cursor + 1], pts[cursor + 2])
+                cursor += 3
+            else:
+                count = int(match.group(1))
+                off_only = match.group(2) == "*"
+                group = pts[cursor : cursor + count]
+                cursor += count
+                if off_only:
+                    pen.qCurveTo(*group, None)
+                else:
+                    pen.qCurveTo(*group)
+        pen.closePath()
+    path.simplify()
+    return path
