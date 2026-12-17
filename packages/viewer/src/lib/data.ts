@@ -1,6 +1,19 @@
 /** The one module that fetches a release: files, caching and shard addressing. */
 import type { Counts, CutsFile, FontEntry, FontsFile, FormsFile, Glyph, LibraryFile, Manifest, OutlineFile, SourceEntry, SourcesFile, VerdictRow } from "./format1";
-import { defaultSourcesV2, normalizeCutsFile, normalizeFonts, normalizeManifest } from "./format2.ts";
+import {
+  defaultSourcesV2,
+  normalizeCutsFile,
+  normalizeFonts,
+  normalizeFormsFile,
+  normalizeLibraryFile,
+  normalizeManifest,
+  normalizeSkippedTable,
+  type RawFontsFile,
+  type RawManifest,
+  type RawV2CutsFile,
+  type RawV2FormsFile,
+  type RawV2LibraryFile,
+} from "./format2.ts";
 import { blockOf, blockOfRef, componentsTablePath, cutsPath, cutsTablePath, formsPath, libraryPath, outlinePath, skippedTablePath, urlPath } from "./addressing.ts";
 import { gunzipIfNeeded, streamLines } from "./codec.ts";
 import { BoundedHeap } from "./heap.ts";
@@ -93,8 +106,8 @@ let releasePromise: Promise<Release> | null = null;
 export function release(): Promise<Release> {
   releasePromise ??= (async () => {
     const [rawManifest, rawFonts] = await Promise.all([
-      json<Manifest & { counts: Record<string, unknown> }>("manifest.json"),
-      json<FontsFile>("fonts.json"),
+      json<RawManifest>("manifest.json"),
+      json<RawFontsFile>("fonts.json"),
     ]);
     if (!rawManifest || !rawFonts) throw new Error("no release");
     const { manifest, format2 } = normalizeManifest(rawManifest);
@@ -135,18 +148,21 @@ export async function glyph(font: string, selector: string): Promise<Glyph | nul
 }
 
 export async function cutsShard(font: string, source: string, block: string): Promise<CutsFile | null> {
-  const raw = await json<CutsFile>(cutsPath(font, source, block));
-  if (!raw) return null;
   const rel = await release().catch(() => null);
   const licence = rel ? (fontOf(rel, font)?.licence ?? "") : "";
-  return normalizeCutsFile(raw, licence);
+  return cached(cutsPath(font, source, block), (data) =>
+    normalizeCutsFile(JSON.parse(decoder.decode(data)) as CutsFile | RawV2CutsFile, licence),
+  );
 }
 
 export const cutsShardOfSubject = (font: string, source: string, ref: string): Promise<CutsFile | null> => cutsShard(font, source, blockOfRef(ref));
 
-export const forms = (chain: string): Promise<FormsFile | null> => json<FormsFile>(formsPath(chain));
-export const library = (chain: string): Promise<LibraryFile | null> => json<LibraryFile>(libraryPath(chain));
-export const skippedTable = (source: string): Promise<Table | null> => table(skippedTablePath(source));
+export const forms = (chain: string): Promise<FormsFile | null> =>
+  cached(formsPath(chain), (data) => normalizeFormsFile(JSON.parse(decoder.decode(data)) as FormsFile | RawV2FormsFile));
+export const library = (chain: string): Promise<LibraryFile | null> =>
+  cached(libraryPath(chain), (data) => normalizeLibraryFile(JSON.parse(decoder.decode(data)) as LibraryFile | RawV2LibraryFile));
+export const skippedTable = (source: string): Promise<Table | null> =>
+  cached(skippedTablePath(source), (data) => normalizeSkippedTable(parseTable(decoder.decode(data))));
 export const componentsTable = (source: string): Promise<Table | null> => table(componentsTablePath(source));
 export const releaseVerdicts = (): Promise<Table | null> => table("verdicts.tsv");
 

@@ -1,10 +1,23 @@
 /** Where a release keeps what (docs/format.md section 4). */
 import { parseSelector } from "./ids.ts";
 
-/** The shard of a glyph: its code point divided by 256 in lower-case hex of at least three digits; `gid` for an index. */
+const NAMED_POINT = /^u([0-9a-f]{4,6})(?:-.*)?$/;
+
+/** The shard of a glyph: its code point divided by 256 in lower-case hex of at least three digits;
+ *  `gid` for an index; for `name.<slug>`, the leading `u<hex>` block or `name`. */
 export function blockOf(selector: string): string | null {
   const parsed = parseSelector(selector);
   if (!parsed) return null;
+  if (parsed.name !== undefined) {
+    const m = NAMED_POINT.exec(parsed.name);
+    if (m) {
+      const cp = parseInt(m[1]!, 16);
+      if (cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff)) {
+        return (cp >> 8).toString(16).padStart(3, "0");
+      }
+    }
+    return "name";
+  }
   if (parsed.cp === null) return "gid";
   return (parsed.cp >> 8).toString(16).padStart(3, "0");
 }
