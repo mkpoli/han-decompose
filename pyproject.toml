@@ -16,6 +16,14 @@ dependencies = [
     "typer>=0.19",
 ]
 
+[project.optional-dependencies]
+strokes = [
+    "pillow>=10",
+    "scikit-image>=0.24",
+    "scipy>=1.14",
+    "shapely>=2.0",
+]
+
 [project.urls]
 Repository = "https://github.com/mkpoli/han-decompose"
 
@@ -55,7 +63,7 @@ files = ["src", "tests"]
 strict = true
 
 [[tool.mypy.overrides]]
-module = ["fontTools.*", "pathops.*"]
+module = ["fontTools.*", "pathops.*", "PIL.*", "scipy.*", "shapely.*", "skimage.*"]
 ignore_missing_imports = true
 
 [tool.ruff]
