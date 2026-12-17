@@ -217,6 +217,71 @@ def test_subpiece_survey_emits_only_schema_valid_readings() -> None:
                 assert problems("cuts", cut_file, outlines_file) == [], f"{char}: {name}"
 
 
+def _synthetic_glyph(selector: str, outline: G.Path) -> Glyph:
+    contours = subpiece.path_to_contours(outline)
+    paths = [G.filled(c) for c in outline.contours]
+    return assemble(FONT, selector, contours, paths, outline, 1000.0)
+
+
+class _MemoryDrawing(Drawing):
+    """In-memory Drawing fixture so multi-cut tests run in CI without cached fonts or tables."""
+
+    def __init__(self, glyphs: dict[str, Glyph]) -> None:
+        self.id = FONT
+        self.kept: dict[object, object] = {}
+        self._store = glyphs
+
+    def glyph(self, selector: str) -> Glyph | None:
+        return self._store.get(selector)
+
+
+def test_multicut_subpiece_offline_three_way_and_unsplittable_bars(outlines: Json, cuts: Json) -> None:
+    """Cache-free CI regression: a 3-way fused `⿳十口十` stack (even flanked by two larger
+    unsplittable `丨` bars in `⿲丨⿳十口十丨`) is cleanly recovered by 2 chained cuts."""
+    shi_path = _union(box(150, 460, 850, 540), box(460, 100, 540, 900))
+    kou_path = _hollow_box(200, 150, 800, 850, 70)
+    bar_path = box(420, 60, 580, 940)
+    drawing = _MemoryDrawing(
+        {
+            "U+5341": _synthetic_glyph("U+5341", shi_path),
+            "U+53E3": _synthetic_glyph("U+53E3", kou_path),
+            "U+4E28": _synthetic_glyph("U+4E28", bar_path),
+        }
+    )
+    top_shi = G.scaled([shi_path], (200, 620, 800, 940))
+    mid_kou = G.scaled([kou_path], (260, 350, 740, 640))
+    bot_shi = G.scaled([shi_path], (200, 60, 800, 400))
+
+    # 1. Pure 1-piece 3-element stack `⿳十口十`.
+    stack_glyph = _synthetic_glyph("U+53E4", G.union_of([*top_shi, *mid_kou, *bot_shi]))
+    assert len(stack_glyph.pieces) == 1
+    desc_stack = descriptions.Description(source="babelstone", subject="古", text="⿳十口十")
+    glyph_of = lambda s: s if len(s) == 1 else None  # noqa: E731
+    rows = deal.read(stack_glyph, [drawing], desc_stack, desc_stack.tree(), glyph_of, allow_subpiece=True)
+    assert len(rows) == 1 and rows[0]["chosen"] is True
+    assert [c["class"] for c in rows[0]["cuts"]] == ["u:5341", "u:53E3", "u:5341"]
+    outlines_file: Json = {**outlines, "glyphs": {"U+53E4": stack_glyph.record()}}
+    cuts_file: Json = {
+        **{k: cuts[k] for k in ("format", "font", "design")},
+        "drawn": {},
+        "readings": rows,
+        "skipped": [],
+    }
+    assert problems("cuts", cuts_file, outlines_file) == []
+
+    # 2. Same fused stack flanked by two larger unsplittable `丨` bars (`⿲丨⿳十口十丨`):
+    #    known-unsplittable bars must not exhaust the depth-2 budget.
+    flanked = _synthetic_glyph(
+        "U+53E4",
+        G.union_of([box(0, 60, 155, 940), box(845, 60, 1000, 940), *top_shi, *mid_kou, *bot_shi]),
+    )
+    assert len(flanked.pieces) == 3
+    desc_flanked = descriptions.Description(source="babelstone", subject="古", text="⿲丨⿳十口十丨")
+    rows2 = deal.read(flanked, [drawing], desc_flanked, desc_flanked.tree(), glyph_of, allow_subpiece=True)
+    assert len(rows2) == 1 and rows2[0]["chosen"] is True
+    assert [c["class"] for c in rows2[0]["cuts"]] == ["u:4E28", "u:5341", "u:53E3", "u:5341", "u:4E28"]
+
+
 def test_multicut_subpiece_recovers_three_way_fused_stack(outlines: Json, cuts: Json) -> None:
     """A 3-element stack `⿳十口十` fused into a single piece cannot be split by 1 cut (`len=2 < 3`),
     so multi-cut chaining performs 2 watertight neck cuts and produces a Schema 2.0-valid reading."""

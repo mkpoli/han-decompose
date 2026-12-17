@@ -867,17 +867,32 @@ def _read_subpiece(
         (list(glyph.pieces), [list(m) for m in glyph.members], frozenset())
     ]
     seen_states: set[tuple[tuple[int, int, int, int], ...]] = {_state_signature(glyph.pieces)}
+    splits_cache: dict[tuple[int, int], list[subpiece.SubPieceSplit]] = {}
+
+    def _splits_of(piece: G.Path, limit: int) -> list[subpiece.SubPieceSplit]:
+        key = (id(piece), limit)
+        if key not in splits_cache:
+            splits_cache[key] = subpiece.subpiece_candidates(piece, max_splits=limit)
+        return splits_cache[key]
 
     for depth in range(1, max_cuts + 1):
         next_frontier: list[State] = []
         depth_splits = max_splits if depth == 1 else min(max_splits, 4)
         for cur_units, cur_members, cur_synth in frontier:
-            # Try splitting the largest pieces first; at depth > 1 cap to the 2 largest pieces.
+            # Try splitting the largest splittable pieces first; skip pieces already known to have
+            # no valid neck cuts before applying the depth > 1 cap.
             order = sorted(range(len(cur_units)), key=lambda i: -abs(cur_units[i].area))
-            if depth > 1:
-                order = order[:2]
+            tried = 0
             for piece_index in order:
-                splits = subpiece.subpiece_candidates(cur_units[piece_index], max_splits=depth_splits)
+                if depth > 1 and tried >= 2:
+                    break
+                piece_obj = cur_units[piece_index]
+                if (id(piece_obj), max_splits) in splits_cache and not splits_cache[(id(piece_obj), max_splits)]:
+                    continue
+                splits = _splits_of(piece_obj, depth_splits)
+                if not splits:
+                    continue
+                tried += 1
                 for split in splits:
                     units: list[G.Path] = []
                     unit_members: list[list[int]] = []
