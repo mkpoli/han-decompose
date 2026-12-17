@@ -112,6 +112,7 @@
   "filter.font": "フォント",
   "filter.source": "ソース",
   "filter.method": "手法",
+  "filter.grain": "粒度",
   "filter.verdict": "判定",
   "pager.previous": "前のページ",
   "pager.next": "次のページ",

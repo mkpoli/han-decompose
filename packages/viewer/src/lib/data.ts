@@ -237,12 +237,13 @@ export interface QueueRow {
   font: string;
   source: string;
   method: string;
+  grain: string;
   status: string;
   component: string;
   fit: string;
 }
 
-const KEPT_COLUMNS: (keyof QueueRow)[] = ["cut_id", "sig", "font", "source", "method", "status", "component", "fit"];
+const KEPT_COLUMNS: (keyof QueueRow)[] = ["cut_id", "sig", "font", "source", "method", "grain", "status", "component", "fit"];
 
 /** The cut tables the release has, by source. */
 export const cutTableSources = async (rel: Release): Promise<string[]> => {

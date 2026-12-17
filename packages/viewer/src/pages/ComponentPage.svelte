@@ -18,18 +18,49 @@
 
   async function load(rel: Release) {
     const chains = chainFonts(rel).map((c) => c.chain);
-    const [chosen, libraries, relations, reference] = await Promise.all([
+    const [chosenLists, libraryLists, relations, reference] = await Promise.all([
       Promise.all(
         chains.map(async (chain) => {
-          const form = (await forms(chain))?.forms[ref];
-          return { chain, form, resolved: form ? await resolveCut(form.cut) : null };
+          const file = await forms(chain);
+          const perStyle = file?.styles?.[ref];
+          if (perStyle && Object.keys(perStyle).length > 0) {
+            const entries = Object.entries(perStyle).sort(([a], [b]) => (a === ref ? -1 : b === ref ? 1 : a.localeCompare(b)));
+            return Promise.all(
+              entries.map(async ([style, form]) => ({
+                key: `${chain}|${style}`,
+                chain,
+                style: entries.length > 1 || style !== ref ? style : null,
+                form,
+                resolved: await resolveCut(form.cut),
+              })),
+            );
+          }
+          const form = file?.forms[ref];
+          return form ? [{ key: chain, chain, style: null as string | null, form, resolved: await resolveCut(form.cut) }] : [];
         }),
       ),
-      Promise.all(chains.map(async (chain) => ({ chain, byPlace: (await library(chain))?.library[ref] ?? {} }))),
+      Promise.all(
+        chains.map(async (chain) => {
+          const file = await library(chain);
+          const perStyle = file?.byStyle?.[ref];
+          if (perStyle && Object.keys(perStyle).length > 1) {
+            return Object.entries(perStyle)
+              .sort(([a], [b]) => (a === ref ? -1 : b === ref ? 1 : a.localeCompare(b)))
+              .filter(([, byPlace]) => Object.keys(byPlace).length > 0)
+              .map(([style, byPlace]) => ({
+                key: `${chain}|${style}`,
+                label: `${chain} · ${componentText(style)}`,
+                byPlace,
+              }));
+          }
+          const byPlace = file?.library[ref] ?? {};
+          return Object.keys(byPlace).length ? [{ key: chain, label: chain, byPlace }] : [];
+        }),
+      ),
       relationIndex(rel).then((index) => index.get(ref) ?? []),
       referenceGlyph(rel, ref),
     ]);
-    return { chosen: chosen.filter((c) => c.form), libraries: libraries.filter((l) => Object.keys(l.byPlace).length), relations, reference };
+    return { chosen: chosenLists.flat(), libraries: libraryLists.flat(), relations, reference };
   }
 
   const selector = $derived(refSelector(ref));
@@ -73,10 +104,14 @@
         <section class="section">
           <h2>{t("component.forms")}</h2>
           <div class="forms">
-            {#each data.chosen as { chain, form, resolved } (chain)}
+            {#each data.chosen as { key, chain, style, form, resolved } (key)}
               {#if form}
                 <div class="ui-card form">
-                  <div class="row"><h3>{chain}</h3><span class="ui-chip" data-variant="accent">{t(`basis.${form.basis}`)}</span></div>
+                  <div class="row">
+                    <h3>{chain}</h3>
+                    {#if style}<span class="ui-chip"><ComponentLabel ref={style} plain /></span>{/if}
+                    <span class="ui-chip" data-variant="accent">{t(`basis.${form.basis}`)}</span>
+                  </div>
                   {#if resolved}<div class="alone"><CutTile {resolved} alone caption={false} /></div>{/if}
                   <dl class="facts">
                     {#if form.hosts !== undefined}<dt>{t("component.hosts")}</dt><dd class="num">{n(form.hosts)}</dd>{/if}
@@ -92,8 +127,8 @@
       {#if data.libraries.length}
         <section class="section">
           <h2>{t("component.library")}</h2>
-          {#each data.libraries as { chain, byPlace } (chain)}
-            <LibrarySection {chain} {byPlace} />
+          {#each data.libraries as { key, label, byPlace } (key)}
+            <LibrarySection chain={label} {byPlace} />
           {/each}
         </section>
       {/if}

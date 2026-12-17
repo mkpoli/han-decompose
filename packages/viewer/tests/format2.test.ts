@@ -126,6 +126,7 @@ test("Format 2.0 forms and library flatten the style level cleanly", () => {
   expect(forms.chain).toBe("source-han-sans");
   expect(forms.forms["u:793A"]?.cut).toBe("f@1/U+793A~bbbb0000-deal:0");
   expect(forms.forms["u:5341"]?.basis).toBe("kage");
+  expect(Object.keys(forms.styles?.["u:793A"] ?? {}).sort()).toEqual(["u:793A", "u:793B"]);
 
   const library = normalizeLibraryFile({
     format: "han-decompose/library@2.0",
@@ -142,6 +143,7 @@ test("Format 2.0 forms and library flatten the style level cleanly", () => {
     left: ["f@1/U+793E~aaaa0000-deal:0", "f@1/U+795E~dddd0000-deal:0"],
     bottom: ["f@1/U+796D~eeee0000-deal:1"],
   });
+  expect(Object.keys(library.byStyle?.["u:793A"] ?? {}).sort()).toEqual(["u:793A", "u:793B"]);
 });
 
 test("Format 2.0 cut IDs, named GlyphWiki selectors, component text, and shard paths work cleanly", () => {

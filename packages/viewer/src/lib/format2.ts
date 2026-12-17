@@ -268,7 +268,7 @@ export function normalizeFormsFile(raw: FormsFile | RawV2FormsFile): FormsFile {
         .map(([, entry]) => entry)[0];
     if (picked) forms[cls] = picked;
   }
-  return { format: v2.format, chain: v2.design, forms };
+  return { format: v2.format, chain: v2.design, forms, styles: v2.forms ?? {} };
 }
 
 /** Normalize a Format 2.0 `library/<design>.json.gz` (class → style → place → cutIds) into Format 1.0 `LibraryFile`. */
@@ -293,7 +293,7 @@ export function normalizeLibraryFile(raw: LibraryFile | RawV2LibraryFile): Libra
     }
     if (Object.keys(merged).length > 0) library[cls] = merged;
   }
-  return { format: v2.format, chain: v2.design, library };
+  return { format: v2.format, chain: v2.design, library, byStyle: v2.library ?? {} };
 }
 
 /** Normalize a Format 2.0 `skipped.tsv.gz` table so `ids`, `description`, and `source` are populated. */
