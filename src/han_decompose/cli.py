@@ -360,6 +360,54 @@ def kage(
 
 
 @app.command()
+def strokes(
+    out: Annotated[Path, typer.Argument(help="A folder to write `strokes@2.0` (and `outlines`) shards into.")],
+    run: Annotated[
+        Path | None, typer.Option(help="An existing run folder containing `cuts/` and `outlines/` shards.")
+    ] = None,
+    chars: Annotated[
+        str | None, typer.Option(help="Characters to reconstruct strokes for directly from pinned fonts.")
+    ] = None,
+    design: Annotated[
+        list[str] | None, typer.Option(help="Designs to search when `--chars` is given.")
+    ] = None,
+    blocks: Annotated[list[str] | None, typer.Option(help="Blocks to process when `--run` is given, as `04e`.")] = None,
+    raster_size: Annotated[int, typer.Option(min=16, help="Rasterization resolution for skeleton extraction.")] = 256,
+    cache: Annotated[Path | None, typer.Option(help="The cache folder the pinned files are in.")] = None,
+) -> None:
+    """Reconstruct overlapping strokes into Schema 2.0 `strokes@2.0` shards from an existing cuts run
+    (`--run`) or directly from pinned fonts (`--chars`). Requires the optional `strokes` extra."""
+    if (run is None) == (chars is None):
+        typer.echo("Pass exactly one of --run or --chars.", err=True)
+        raise typer.Exit(1)
+    if out.exists() and any(out.iterdir()):
+        typer.echo(f"{out} is not empty.", err=True)
+        raise typer.Exit(1)
+    try:
+        from .cutters import stroke_run
+    except ModuleNotFoundError as error:
+        typer.echo(
+            f"Missing optional dependency ({error.name}); install with `uv sync --extra strokes`.",
+            err=True,
+        )
+        raise typer.Exit(1) from error
+    try:
+        if run is not None:
+            stats = stroke_run.run_from_cuts(run, out, blocks=blocks, raster_size=raster_size)
+        else:
+            assert chars is not None
+            stats = stroke_run.run_chars(chars, out, design or DESIGNS, cache=cache, raster_size=raster_size)
+    except (pins.PinError, ValueError, KeyError, OSError) as error:
+        typer.echo(str(error.args[0]) if isinstance(error, KeyError) else str(error), err=True)
+        raise typer.Exit(1) from error
+    typer.echo(f"glyphs\t{stats.glyphs}")
+    typer.echo(f"cuts\t{stats.cuts}")
+    typer.echo(f"strokes\t{stats.strokes}")
+    typer.echo(f"skipped\t{stats.skipped}")
+    typer.echo(f"shards\t{stats.shards}")
+
+
+@app.command()
 def release(
     out: Annotated[Path, typer.Argument(help="An empty folder to build the release in.")],
     version: Annotated[str, typer.Argument(help="The release's name, as `v1.0.0`.")],
