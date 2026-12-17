@@ -372,13 +372,16 @@ def strokes(
         list[str] | None, typer.Option(help="Designs to search when `--chars` is given.")
     ] = None,
     blocks: Annotated[list[str] | None, typer.Option(help="Blocks to process when `--run` is given, as `04e`.")] = None,
-    raster_size: Annotated[int, typer.Option(help="Rasterization resolution for skeleton extraction.")] = 256,
+    raster_size: Annotated[int, typer.Option(min=16, help="Rasterization resolution for skeleton extraction.")] = 256,
     cache: Annotated[Path | None, typer.Option(help="The cache folder the pinned files are in.")] = None,
 ) -> None:
     """Reconstruct overlapping strokes into Schema 2.0 `strokes@2.0` shards from an existing cuts run
     (`--run`) or directly from pinned fonts (`--chars`). Requires the optional `strokes` extra."""
     if (run is None) == (chars is None):
         typer.echo("Pass exactly one of --run or --chars.", err=True)
+        raise typer.Exit(1)
+    if out.exists() and any(out.iterdir()):
+        typer.echo(f"{out} is not empty.", err=True)
         raise typer.Exit(1)
     try:
         from .cutters import stroke_run
