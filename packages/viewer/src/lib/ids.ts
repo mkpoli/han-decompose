@@ -120,12 +120,17 @@ export function selectorRef(selector: string): string | null {
 }
 
 const SLUG = "[a-z0-9]+(?:-[a-z0-9]+)*";
-const CUT_ID = new RegExp(`^(${SLUG}@[A-Za-z0-9]+(?:\\.[A-Za-z0-9]+)*)/([^~/]+)~(${SLUG}\\.[0-9a-f]{8})~(-|(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*))*)$`);
+const PATH_PART = "(?:-|(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*))*)";
+const CUT_ID_V1 = new RegExp(`^(${SLUG}@[A-Za-z0-9]+(?:\\.[A-Za-z0-9]+)*)/([^~/]+)~(${SLUG}\\.[0-9a-f]{8})~(${PATH_PART})$`);
+const STEP_V2 = `[0-9a-f]{8}-[a-z]+:${PATH_PART}`;
+const CUT_ID_V2 = new RegExp(`^(${SLUG}@[A-Za-z0-9]+(?:\\.[A-Za-z0-9]+)*)/([^~/]+)~(${STEP_V2}(?:~${STEP_V2})*)$`);
 
-/** Whether a text is a cut identifier of docs/format.md 2.6, down to the selector. */
+/** Whether a text is a cut identifier (Format 1.0 or Format 2.0), down to the selector. */
 export function isCutId(text: string): boolean {
-  const match = CUT_ID.exec(text);
-  return match !== null && parseSelector(match[2] ?? "") !== null;
+  const m1 = CUT_ID_V1.exec(text);
+  if (m1 !== null) return parseSelector(m1[2] ?? "") !== null;
+  const m2 = CUT_ID_V2.exec(text);
+  return m2 !== null && parseSelector(m2[2] ?? "") !== null;
 }
 
 export interface CutId {
@@ -136,15 +141,26 @@ export interface CutId {
   path: string;
 }
 
-/** Splits `<font>/<selector>~<description>~<path>`. */
+/** Splits Format 1.0 `<font>/<selector>~<description>~<path>` or Format 2.0 `<font>/<selector>~<step>[~<step>…]`. */
 export function parseCutId(id: string): CutId | null {
   const parts = id.split("~");
-  if (parts.length !== 3) return null;
-  const [glyph = "", description = "", path = ""] = parts;
+  if (parts.length < 2) return null;
+  const glyph = parts[0] ?? "";
   const slash = glyph.indexOf("/");
-  const dot = description.lastIndexOf(".");
-  if (slash < 0 || dot < 0) return null;
-  return { font: glyph.slice(0, slash), selector: glyph.slice(slash + 1), description, source: description.slice(0, dot), path };
+  if (slash < 0) return null;
+  const font = glyph.slice(0, slash);
+  const selector = glyph.slice(slash + 1);
+  if (parts.length === 3 && (parts[1] ?? "").includes(".") && !(parts[1] ?? "").includes(":")) {
+    const description = parts[1] ?? "";
+    const path = parts[2] ?? "";
+    const dot = description.lastIndexOf(".");
+    if (dot < 0) return null;
+    return { font, selector, description, source: description.slice(0, dot), path };
+  }
+  const lastStep = parts[parts.length - 1] ?? "";
+  const m = /^([0-9a-f]{8})-[a-z]+:(.+)$/.exec(lastStep);
+  if (!m) return null;
+  return { font, selector, description: `s.${m[1]}`, source: "all", path: m[2] ?? "-" };
 }
 
 /** A path as text: `-` for the root, else the indices joined by dots (2.5). */

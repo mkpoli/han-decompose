@@ -16,12 +16,13 @@ export function blockOfRef(ref: string): string {
 }
 
 export const outlinePath = (font: string, block: string): string => `outlines/${font}/${block}.json.gz`;
-export const cutsPath = (font: string, source: string, block: string): string => `cuts/${font}/${source}/${block}.json.gz`;
+export const cutsPath = (font: string, source: string, block: string): string =>
+  source === "all" ? `cuts/${font}/${block}.json.gz` : `cuts/${font}/${source}/${block}.json.gz`;
 export const formsPath = (chain: string): string => `forms/${chain}.json.gz`;
 export const libraryPath = (chain: string): string => `library/${chain}.json.gz`;
-export const cutsTablePath = (source: string): string => `cuts.${source}.tsv.gz`;
-export const skippedTablePath = (source: string): string => `skipped.${source}.tsv.gz`;
-export const componentsTablePath = (source: string): string => `components.${source}.tsv`;
+export const cutsTablePath = (source: string): string => (source === "all" ? "cuts.tsv.gz" : `cuts.${source}.tsv.gz`);
+export const skippedTablePath = (source: string): string => (source === "all" ? "skipped.tsv.gz" : `skipped.${source}.tsv.gz`);
+export const componentsTablePath = (source: string): string => (source === "all" ? "components.tsv" : `components.${source}.tsv`);
 
 /** A release path as a URL path: each segment percent-encoded, so `@` in a font identifier reaches
  *  the host as `%40`, the spelling it serves without a redirect. */
