@@ -165,12 +165,16 @@ export interface FormsFile {
   format: string;
   chain: string;
   forms: Record<string, FormEntry>;
+  /** Format 2.0 per-style forms (`class -> style -> FormEntry`). */
+  styles?: Record<string, Record<string, FormEntry>>;
 }
 
 export interface LibraryFile {
   format: string;
   chain: string;
   library: Record<string, Record<string, string[]>>;
+  /** Format 2.0 per-style libraries (`class -> style -> place -> cutIds`). */
+  byStyle?: Record<string, Record<string, Record<string, string[]>>>;
 }
 
 export interface Counts {

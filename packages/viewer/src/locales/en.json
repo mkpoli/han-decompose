@@ -112,6 +112,7 @@
   "filter.font": "Font",
   "filter.source": "Source",
   "filter.method": "Method",
+  "filter.grain": "Grain",
   "filter.verdict": "Verdict",
   "pager.previous": "Previous page",
   "pager.next": "Next page",
