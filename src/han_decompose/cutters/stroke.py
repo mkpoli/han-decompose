@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -27,6 +27,9 @@ from shapely.geometry.base import BaseGeometry
 from shapely.ops import polygonize, split, unary_union
 from skimage.measure import find_contours
 from skimage.morphology import medial_axis
+
+_find_contours: Any = find_contours
+_medial_axis: Any = medial_axis
 
 JunctionKind = Literal["X", "T", "L", "Y", "multi"]
 
@@ -183,7 +186,7 @@ def mask_to_polygon(
     if not mask.any():
         return Polygon()
     padded = np.pad(mask.astype(np.uint8), 1, mode="constant", constant_values=0)
-    contours = find_contours(padded, 0.5)  # type: ignore[no-untyped-call]
+    contours = _find_contours(padded, 0.5)
     rings: list[Polygon] = []
     for contour in contours:
         if len(contour) < 4:
@@ -204,21 +207,27 @@ def mask_to_polygon(
     if not rings:
         return Polygon()
     rings.sort(key=lambda p: p.area, reverse=True)
-    outers: list[Polygon] = []
-    holes: list[Polygon] = []
+    depths = [0] * len(rings)
     for i, ring in enumerate(rings):
         pt = ring.representative_point()
-        depth = sum(1 for j in range(i) if rings[j].contains(pt))
-        if depth % 2 == 0:
-            outers.append(ring)
-        else:
-            holes.append(ring)
-    if not outers:
+        depths[i] = sum(1 for j in range(i) if rings[j].contains(pt))
+    shells: list[BaseGeometry] = []
+    for i, shell in enumerate(rings):
+        if depths[i] % 2 != 0:
+            continue
+        child_holes = [
+            list(rings[j].exterior.coords)
+            for j in range(i + 1, len(rings))
+            if depths[j] == depths[i] + 1 and shell.contains(rings[j].representative_point())
+        ]
+        built = Polygon(shell.exterior.coords, child_holes)
+        if not built.is_valid:
+            built = built.buffer(0)
+        if not built.is_empty:
+            shells.append(built)
+    if not shells:
         return Polygon()
-    result = unary_union(outers)
-    if holes:
-        result = result.difference(unary_union(holes))
-    return result.buffer(0)
+    return unary_union(shells).buffer(0)
 
 
 def _resample_polyline(
@@ -457,7 +466,7 @@ def extract_skeleton_graph(
 ) -> tuple[list[Branch], list[Junction]]:
     """Extract medial-axis branches and junctions, merging split-T crossings."""
     if skeleton is None:
-        skeleton = medial_axis(mask, rng=0)  # type: ignore[no-untyped-call]
+        skeleton = _medial_axis(mask, rng=0)
     if not skeleton.any():
         return [], []
 
@@ -831,10 +840,48 @@ def extract_strokes_unguided(
     scale = raster_size / span
     mask, pad = rasterise_polygon(ink, box, scale)
     edt = ndimage.distance_transform_edt(mask)
-    skel_all = medial_axis(mask, rng=0)  # type: ignore[no-untyped-call]
+    skel_all = _medial_axis(mask, rng=0)
     stroke_width = float(2.0 * np.median(edt[skel_all]) / scale) if skel_all.any() else 60.0
 
     branches, junctions = extract_skeleton_graph(mask, edt, skeleton=skel_all)
+    # Preserve disconnected ink components (e.g., isolated dots) whose short skeleton was pruned.
+    comp_labels, n_comps = ndimage.label(mask)
+    if n_comps > 1:
+        covered_comps: set[int] = set()
+        for br in branches:
+            if len(br.coords):
+                r0 = int(np.clip(round(float(br.coords[0, 0])), 0, mask.shape[0] - 1))
+                c0 = int(np.clip(round(float(br.coords[0, 1])), 0, mask.shape[1] - 1))
+                lbl = int(comp_labels[r0, c0])
+                if lbl > 0:
+                    covered_comps.add(lbl)
+        next_piece = (max((b.piece_id for b in branches), default=-1) + 1)
+        for comp_id in range(1, n_comps + 1):
+            if comp_id in covered_comps:
+                continue
+            ys, xs = np.nonzero(comp_labels == comp_id)
+            if len(ys) < 9:
+                continue
+            # Use the component's skeleton pixels if any, else its centroid.
+            s_mask = skel_all & (comp_labels == comp_id)
+            sy, sx = np.nonzero(s_mask)
+            if len(sy) >= 2:
+                pts = np.column_stack([sy.astype(np.float64), sx.astype(np.float64)])
+                rads = edt[sy, sx].astype(np.float64)
+            else:
+                cy, cx = float(ys.mean()), float(xs.mean())
+                rad = float(edt[int(round(cy)), int(round(cx))])
+                pts = np.array([[cy, cx], [cy + 0.5, cx + 0.5]], dtype=np.float64)
+                rads = np.array([rad, rad], dtype=np.float64)
+            branches.append(
+                Branch(
+                    id=len(branches),
+                    coords=pts,
+                    radii=rads,
+                    piece_id=next_piece,
+                )
+            )
+            next_piece += 1
     if not branches:
         c = ink.centroid
         return ExtractionResult(
@@ -927,10 +974,48 @@ def extract_strokes_guided(
     scale = raster_size / span
     mask, pad = rasterise_polygon(ink, box, scale)
     edt = ndimage.distance_transform_edt(mask)
-    skel_all = medial_axis(mask, rng=0)  # type: ignore[no-untyped-call]
+    skel_all = _medial_axis(mask, rng=0)
     stroke_width = float(2.0 * np.median(edt[skel_all]) / scale) if skel_all.any() else 60.0
 
     branches, junctions = extract_skeleton_graph(mask, edt, skeleton=skel_all)
+    # Preserve disconnected ink components (e.g., isolated dots) whose short skeleton was pruned.
+    comp_labels, n_comps = ndimage.label(mask)
+    if n_comps > 1:
+        covered_comps: set[int] = set()
+        for br in branches:
+            if len(br.coords):
+                r0 = int(np.clip(round(float(br.coords[0, 0])), 0, mask.shape[0] - 1))
+                c0 = int(np.clip(round(float(br.coords[0, 1])), 0, mask.shape[1] - 1))
+                lbl = int(comp_labels[r0, c0])
+                if lbl > 0:
+                    covered_comps.add(lbl)
+        next_piece = (max((b.piece_id for b in branches), default=-1) + 1)
+        for comp_id in range(1, n_comps + 1):
+            if comp_id in covered_comps:
+                continue
+            ys, xs = np.nonzero(comp_labels == comp_id)
+            if len(ys) < 9:
+                continue
+            # Use the component's skeleton pixels if any, else its centroid.
+            s_mask = skel_all & (comp_labels == comp_id)
+            sy, sx = np.nonzero(s_mask)
+            if len(sy) >= 2:
+                pts = np.column_stack([sy.astype(np.float64), sx.astype(np.float64)])
+                rads = edt[sy, sx].astype(np.float64)
+            else:
+                cy, cx = float(ys.mean()), float(xs.mean())
+                rad = float(edt[int(round(cy)), int(round(cx))])
+                pts = np.array([[cy, cx], [cy + 0.5, cx + 0.5]], dtype=np.float64)
+                rads = np.array([rad, rad], dtype=np.float64)
+            branches.append(
+                Branch(
+                    id=len(branches),
+                    coords=pts,
+                    radii=rads,
+                    piece_id=next_piece,
+                )
+            )
+            next_piece += 1
     classify_junctions(branches, junctions)
 
     raw_guide_px = [_resample_polyline(glyph_to_px(g, box, scale, pad), step=1.5) for g in guides]
@@ -1151,10 +1236,11 @@ def one_to_one_stroke_metrics(
 
 def path_to_shapely(path: object) -> BaseGeometry:
     """Convert a `han-decompose` `pathops.Path` (1000-unit em, y-up) into a valid Shapely geometry
-    preserving outer boundaries and counters."""
+    preserving outer boundaries and counters. Normalizes overlapping same-winding contours first."""
     from .. import geometry as G
 
-    rings = G.rings_of(path)
+    normalized = G.ink_of([path])
+    rings = G.rings_of(normalized)
     if not rings:
         return Polygon()
 
@@ -1162,11 +1248,18 @@ def path_to_shapely(path: object) -> BaseGeometry:
     for ring in rings:
         if len(ring) < 4:
             continue
-        poly = Polygon(ring)
+        poly: BaseGeometry = Polygon(ring)
         if not poly.is_valid:
             poly = poly.buffer(0)
-        if not poly.is_empty and poly.area >= G.EPS_AREA:
-            polys.append(poly)
+        if poly.is_empty:
+            continue
+        if poly.geom_type == "Polygon":
+            if poly.area >= G.EPS_AREA:
+                polys.append(poly)
+        else:
+            for sub in getattr(poly, "geoms", []):
+                if sub.geom_type == "Polygon" and sub.area >= G.EPS_AREA:
+                    polys.append(sub)
     if not polys:
         return Polygon()
 
@@ -1276,20 +1369,48 @@ def stroke_record(
     result: ExtractionResult,
     *,
     stroke_types: list[str] | None = None,
-    tier: Literal["source", "machine", "reviewed"] = "machine",
+    tier: Literal["machine", "reviewed"] = "machine",
+    contour_paths: list[object] | None = None,
 ) -> dict[str, object]:
-    """Serialize an `ExtractionResult` into a Schema 2.0 `strokesFile` glyph entry."""
+    """Serialize an `ExtractionResult` into a Schema 2.0 `strokesFile` glyph entry.
+
+    When `contour_paths` (matching `contours`, e.g. `[glyph.paths[i] for i in contours]`) is
+    supplied, each stroke receives only the contour indices it actually overlaps.
+    """
+    from .. import geometry as G
+
     indices = sorted(set(contours))
+    if not indices:
+        raise ValueError("stroke_record requires at least one source contour index.")
+
+    contour_geoms: list[tuple[int, BaseGeometry]] = []
+    if contour_paths is not None:
+        if len(contour_paths) != len(contours):
+            raise ValueError("contour_paths must match contours in length.")
+        for c_idx, c_path in sorted(zip(contours, contour_paths, strict=True), key=lambda p: p[0]):
+            contour_geoms.append((c_idx, path_to_shapely(c_path)))
+
     strokes_out: list[dict[str, object]] = []
     outline_out: dict[str, list[list[object]]] = {}
     for pos, stroke in enumerate(result.strokes):
         encoded = shapely_to_contours(stroke.polygon)
         if not encoded:
             continue
+        if contour_geoms:
+            owned = [
+                c_idx
+                for c_idx, c_geom in contour_geoms
+                if not c_geom.is_empty and stroke.polygon.intersection(c_geom).area > G.EPS_AREA
+            ]
+            stroke_contours = owned or indices
+        else:
+            stroke_contours = indices
         stype = stroke_types[pos] if stroke_types and pos < len(stroke_types) else "unknown"
         idx = len(strokes_out)
-        strokes_out.append({"type": stype, "method": "neck", "contours": indices, "tier": tier})
+        strokes_out.append({"type": stype, "method": "neck", "contours": stroke_contours, "tier": tier})
         outline_out[str(idx)] = [[cmds, pts] for cmds, pts in encoded]
+    if not strokes_out:
+        raise ValueError("stroke_record requires at least one encodable reconstructed stroke.")
     out: dict[str, object] = {"cut": cut_id, "strokes": strokes_out}
     if outline_out:
         out["outline"] = outline_out

@@ -119,7 +119,13 @@ def test_extract_glyph_strokes_subtract_and_schema_validation() -> None:
     assert (x1 - x0) > 600.0 and (y1 - y0) < 160.0
 
     cut_id = I.cut_id(I.glyph_id(FONT, "U+5341"), [I.step("十", "deal", ())])
-    entry = st.stroke_record(cut_id, list(range(len(shi.contours))), res, stroke_types=["一", "丨"])
+    entry = st.stroke_record(
+        cut_id,
+        list(range(len(shi.contours))),
+        res,
+        stroke_types=["一", "丨"],
+        contour_paths=list(shi.paths),
+    )
     strokes_file: Json = {
         "format": "han-decompose/strokes@2.0",
         "font": FONT,
@@ -128,3 +134,38 @@ def test_extract_glyph_strokes_subtract_and_schema_validation() -> None:
         "glyphs": {"U+5341": [entry]},
     }
     assert problems("strokes", strokes_file) == []
+
+    # Disjoint 二 (U+4E8C) assigns each bar only its own source contour index.
+    er = drawing.glyph("U+4E8C")
+    assert er is not None and len(er.contours) == 2
+    er_res = st.extract_glyph_strokes(er, raster_size=256)
+    er_cut_id = I.cut_id(I.glyph_id(FONT, "U+4E8C"), [I.step("二", "deal", ())])
+    er_entry = st.stroke_record(er_cut_id, [0, 1], er_res, contour_paths=list(er.paths))
+    er_strokes = er_entry["strokes"]
+    assert isinstance(er_strokes, list) and len(er_strokes) == 2
+    assert sorted(s["contours"] for s in er_strokes) == [[0], [1]]
+
+    # Empty stroke records are rejected instead of emitting schema-invalid empty arrays.
+    empty_res = st.ExtractionResult(
+        strokes=[], junctions=[], branches=[], union_fidelity=0.0, overlap_ratio=0.0, spill_ratio=0.0
+    )
+    with pytest.raises(ValueError):
+        st.stroke_record(cut_id, [0], empty_res)
+
+
+def test_mask_to_polygon_preserves_nested_island_and_isolated_dot() -> None:
+    """Nested foreground islands (like 回's inner square) survive `mask_to_polygon`, and an
+    isolated dot beside a tall bar stays its own stroke instead of merging into the bar."""
+    outer = sbox(100, 100, 900, 900).difference(sbox(240, 240, 760, 760))
+    island = sbox(380, 380, 620, 620)
+    nested = unary_union([outer, island])
+    b = nested.bounds
+    scale = 256.0 / 800.0
+    mask, pad = st.rasterise_polygon(nested, b, scale)
+    recovered = st.mask_to_polygon(mask, b, scale, pad)
+    assert st.polygon_iou(recovered, nested) > 0.96
+
+    bar = sbox(200, 100, 280, 900)
+    dot = sbox(600, 450, 700, 550)
+    res = st.extract_strokes_unguided(unary_union([bar, dot]), raster_size=256)
+    assert len(res.strokes) == 2
