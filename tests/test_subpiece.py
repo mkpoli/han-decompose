@@ -215,3 +215,44 @@ def test_subpiece_survey_emits_only_schema_valid_readings() -> None:
             if name.startswith("cuts/"):
                 outlines_file = files[name.replace("cuts/", "outlines/")]
                 assert problems("cuts", cut_file, outlines_file) == [], f"{char}: {name}"
+
+
+def test_multicut_subpiece_recovers_three_way_fused_stack(outlines: Json, cuts: Json) -> None:
+    """A 3-element stack `⿳十口十` fused into a single piece cannot be split by 1 cut (`len=2 < 3`),
+    so multi-cut chaining performs 2 watertight neck cuts and produces a Schema 2.0-valid reading."""
+    table = _cached_table()
+    drawing = Drawing(pinned_face(FONT))
+    shi = drawing.glyph("U+5341")  # 十
+    kou = drawing.glyph("U+53E3")  # 口
+    assert shi is not None and kou is not None
+
+    top_shi = G.scaled(shi.pieces, (200, 620, 800, 940))
+    mid_kou = G.scaled(kou.pieces, (260, 350, 740, 640))
+    bot_shi = G.scaled(shi.pieces, (200, 60, 800, 400))
+    fused_outline = G.union_of([*top_shi, *mid_kou, *bot_shi])
+    contours = subpiece.path_to_contours(fused_outline)
+    paths = [G.filled(c) for c in fused_outline.contours]
+    fused_glyph: Glyph = assemble(FONT, "U+53E4", contours, paths, fused_outline, 1000.0)
+    assert len(fused_glyph.pieces) == 1, "3-element synthetic stack must be 1 fused piece"
+
+    desc = descriptions.Description(source="babelstone", subject="古", text="⿳十口十")
+    with pytest.raises(deal.Skipped) as skipped:
+        deal.read(fused_glyph, [drawing], desc, desc.tree(), table.glyph)
+    assert skipped.value.code == "too-few-pieces"
+
+    rows = deal.read(fused_glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=True)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["method"]["grain"] == "subpiece"
+    assert row["complete"] is True
+    assert [c["class"] for c in row["cuts"]] == ["u:5341", "u:53E3", "u:5341"]
+    assert all("outline" in c for c in row["cuts"])
+
+    outlines_file: Json = {**outlines, "glyphs": {"U+53E4": fused_glyph.record()}}
+    cuts_file: Json = {
+        **{k: cuts[k] for k in ("format", "font", "design")},
+        "drawn": {},
+        "readings": rows,
+        "skipped": [],
+    }
+    assert problems("cuts", cuts_file, outlines_file) == []

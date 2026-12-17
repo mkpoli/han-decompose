@@ -833,6 +833,11 @@ def _verify_subpiece_rows(glyph: Glyph, rows: Sequence[Json]) -> bool:
     return True
 
 
+def _state_signature(units: Sequence[G.Path]) -> tuple[tuple[int, int, int, int], ...]:
+    """Coarse sorted bounding-box signature for deduplicating multi-cut sub-piece partitions."""
+    return tuple(sorted(tuple(int(round(v / 10.0)) for v in u.bounds) for u in units))  # type: ignore[misc]
+
+
 def _read_subpiece(
     glyph: Glyph,
     drawings: Sequence[Drawing],
@@ -844,66 +849,97 @@ def _read_subpiece(
     opener: Opener | None = None,
     *,
     max_splits: int = 6,
+    max_cuts: int = 2,
+    beam: int = 8,
 ) -> list[Json]:
-    """Attempt to deal a fused glyph by splitting one fused piece at a concave neck chord."""
+    """Attempt to deal a fused glyph by splitting fused pieces at concave neck chords (up to
+    `max_cuts` chained cuts, stopping at the shallowest cut depth that yields an accepted reading)."""
     if not glyph.pieces:
         raise Skipped("no-ink", "the glyph draws no ink")
     if not glyph.tiles:
         raise Skipped("does-not-tile", "the pieces do not add up to the glyph the font draws")
     need = len(leaves(root))
-    best_rank: tuple[bool, float] = (False, -1.0)
+    best_rank: tuple[bool, int, float] = (False, -max_cuts - 1, -1.0)
     best_rows: list[Json] | None = None
-    # Try splitting the largest pieces first, since fused components reside in them.
-    order = sorted(range(len(glyph.pieces)), key=lambda i: -abs(glyph.pieces[i].area))
-    for piece_index in order:
-        splits = subpiece.subpiece_candidates(glyph.pieces[piece_index], max_splits=max_splits)
-        for split in splits:
-            units: list[G.Path] = []
-            unit_members: list[list[int]] = []
-            synthetic: set[int] = set()
-            for idx, piece in enumerate(glyph.pieces):
-                if idx == piece_index:
-                    for part in split.parts:
-                        synthetic.add(len(units))
-                        units.append(part)
-                        unit_members.append(list(glyph.members[piece_index]))
-                else:
-                    units.append(piece)
-                    unit_members.append(list(glyph.members[idx]))
-            if len(units) < need:
-                continue
-            cutter = Cutter(
-                glyph,
-                drawings,
-                glyph_of,
-                grain="piece",
-                units=units,
-                unit_members=unit_members,
-                synthetic_units=frozenset(synthetic),
-            )
-            try:
-                rows = _read_with_cutter(
-                    cutter,
-                    glyph,
-                    description,
-                    _clone_tree(root),
-                    glyph_of,
-                    "subpiece",
-                    whole=whole,
-                    gate=gate,
-                    opener=opener,
-                )
-            except Skipped:
-                continue
-            if not _verify_subpiece_rows(glyph, rows):
-                continue
-            all_accepted = all(bool(r.get("chosen", False)) for r in rows)
-            ev = rows[0].get("evidence") or {}
-            score = float(ev.get("redrawn", ev.get("likeness", 0.0)))
-            rank = (all_accepted, score)
-            if rank > best_rank:
-                best_rank = rank
-                best_rows = rows
+
+    State = tuple[list[G.Path], list[list[int]], frozenset[int]]
+    frontier: list[State] = [
+        (list(glyph.pieces), [list(m) for m in glyph.members], frozenset())
+    ]
+    seen_states: set[tuple[tuple[int, int, int, int], ...]] = {_state_signature(glyph.pieces)}
+
+    for depth in range(1, max_cuts + 1):
+        next_frontier: list[State] = []
+        depth_splits = max_splits if depth == 1 else min(max_splits, 4)
+        for cur_units, cur_members, cur_synth in frontier:
+            # Try splitting the largest pieces first; at depth > 1 cap to the 2 largest pieces.
+            order = sorted(range(len(cur_units)), key=lambda i: -abs(cur_units[i].area))
+            if depth > 1:
+                order = order[:2]
+            for piece_index in order:
+                splits = subpiece.subpiece_candidates(cur_units[piece_index], max_splits=depth_splits)
+                for split in splits:
+                    units: list[G.Path] = []
+                    unit_members: list[list[int]] = []
+                    synthetic: set[int] = set()
+                    for idx, piece in enumerate(cur_units):
+                        if idx == piece_index:
+                            for part in split.parts:
+                                synthetic.add(len(units))
+                                units.append(part)
+                                unit_members.append(list(cur_members[piece_index]))
+                        else:
+                            if idx in cur_synth:
+                                synthetic.add(len(units))
+                            units.append(piece)
+                            unit_members.append(list(cur_members[idx]))
+                    sig = _state_signature(units)
+                    if sig in seen_states:
+                        continue
+                    seen_states.add(sig)
+                    state: State = (units, unit_members, frozenset(synthetic))
+                    next_frontier.append(state)
+                    if len(units) < need:
+                        continue
+                    cutter = Cutter(
+                        glyph,
+                        drawings,
+                        glyph_of,
+                        grain="piece",
+                        units=units,
+                        unit_members=unit_members,
+                        synthetic_units=state[2],
+                    )
+                    try:
+                        rows = _read_with_cutter(
+                            cutter,
+                            glyph,
+                            description,
+                            _clone_tree(root),
+                            glyph_of,
+                            "subpiece",
+                            whole=whole,
+                            gate=gate,
+                            opener=opener,
+                        )
+                    except Skipped:
+                        continue
+                    if not _verify_subpiece_rows(glyph, rows):
+                        continue
+                    all_accepted = all(bool(r.get("chosen", False)) for r in rows)
+                    ev = rows[0].get("evidence") or {}
+                    score = float(ev.get("redrawn", ev.get("likeness", 0.0)))
+                    rank = (all_accepted, -depth, score)
+                    if rank > best_rank:
+                        best_rank = rank
+                        best_rows = rows
+        # Stop expanding deeper once an accepted reading is found at this cut depth.
+        if best_rank[0] or not next_frontier:
+            break
+        # Keep the top `beam` states with the largest remaining splittable piece for the next cut.
+        next_frontier.sort(key=lambda st: (-len(st[0]), -max(abs(p.area) for p in st[0])))
+        frontier = next_frontier[:beam]
+
     if best_rows is None:
         raise Skipped("too-few-pieces", "no sub-piece neck cut yielded a valid reading")
     return best_rows
