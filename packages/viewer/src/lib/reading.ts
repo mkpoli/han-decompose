@@ -50,21 +50,40 @@ function isAncestor(ancestor: number[], descendant: number[]): boolean {
 
 /** The contours each cut paints, so that a contour is painted once: by the deepest cut that holds it.
  *  When a leaf cut carries a synthetic `outline` (sub-piece cut), it paints its own outline directly
- *  even when sibling cuts share the same parent contour index. */
+ *  even when sibling cuts share the same parent contour index, while ordinary cuts preserve
+ *  deepest-owner assignment for any contours not claimed by a deeper cut. */
 export function layers(reading: Pick<Reading, "cuts">): Layer[] {
   const ordered = byPath(reading.cuts);
-  const hasSynthetic = ordered.some((c) => c.outline && c.outline.length > 0);
-  if (hasSynthetic) {
-    return ordered
-      .filter((cut) => !ordered.some((other) => other !== cut && isAncestor(cut.path, other.path)))
-      .filter((cut) => (cut.outline && cut.outline.length > 0) || cut.contours.length > 0)
-      .map((cut) => ({ cut, contours: cut.contours, outline: cut.outline }));
+  const syntheticLeaves = ordered.filter(
+    (cut) =>
+      Boolean(cut.outline && cut.outline.length > 0) &&
+      !ordered.some((other) => other !== cut && isAncestor(cut.path, other.path)),
+  );
+  if (syntheticLeaves.length === 0) {
+    const owner = contourOwner(reading);
+    const by = new Map<string, Layer>();
+    for (const cut of ordered) by.set(cut.id, { cut, contours: [] });
+    for (const [index, cut] of [...owner].sort((a, b) => a[0] - b[0])) by.get(cut.id)?.contours.push(index);
+    return [...by.values()].filter((l) => l.contours.length > 0);
   }
+  const syntheticIds = new Set(syntheticLeaves.map((c) => c.id));
+  const syntheticContours = new Set<number>();
+  for (const cut of syntheticLeaves) for (const idx of cut.contours) syntheticContours.add(idx);
+
   const owner = contourOwner(reading);
   const by = new Map<string, Layer>();
-  for (const cut of ordered) by.set(cut.id, { cut, contours: [] });
-  for (const [index, cut] of [...owner].sort((a, b) => a[0] - b[0])) by.get(cut.id)?.contours.push(index);
-  return [...by.values()].filter((l) => l.contours.length > 0);
+  for (const cut of ordered) {
+    if (syntheticIds.has(cut.id)) {
+      by.set(cut.id, { cut, contours: cut.contours, outline: cut.outline });
+    } else {
+      by.set(cut.id, { cut, contours: [] });
+    }
+  }
+  for (const [index, cut] of [...owner].sort((a, b) => a[0] - b[0])) {
+    if (syntheticContours.has(index) || syntheticIds.has(cut.id)) continue;
+    by.get(cut.id)?.contours.push(index);
+  }
+  return [...by.values()].filter((l) => (l.outline && l.outline.length > 0) || l.contours.length > 0);
 }
 
 export const isRefused = (cut: Cut): boolean => cut.status === "refused";

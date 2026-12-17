@@ -192,3 +192,26 @@ def test_survey_allow_subpiece_recovers_fused_gu() -> None:
     assert len(recovered) == 1 and recovered[0].readings is not None
     assert recovered[0].readings[0]["method"]["grain"] == "subpiece"
     assert any("outline" in c for c in recovered[0].readings[0]["cuts"])
+
+
+def test_subpiece_survey_emits_only_schema_valid_readings() -> None:
+    """Every reading emitted by `grain='subpiece'` passes `schema.problems` without PathOpsError
+    or ink reconstruction drift (regression for 匳, 卭, 叩)."""
+    from han_decompose.store import Store
+
+    table = _cached_table()
+    drawing = Drawing(pinned_face(FONT))
+    for char, target in (("匳", "匚"), ("卭", "工"), ("叩", "口")):
+        store = Store()
+        for outcome in survey.survey(table, [drawing], target, only=[char], holds={char}, grain="subpiece"):
+            if outcome.readings is not None:
+                for row in outcome.readings:
+                    store.reading(row)
+                for glyph_id, record in outcome.glyphs.items():
+                    font, selector = glyph_id.split("/", 1)
+                    store.record(font, selector, record)
+        files = dict(store.files())
+        for name, cut_file in files.items():
+            if name.startswith("cuts/"):
+                outlines_file = files[name.replace("cuts/", "outlines/")]
+                assert problems("cuts", cut_file, outlines_file) == [], f"{char}: {name}"

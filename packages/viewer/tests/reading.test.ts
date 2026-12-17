@@ -57,4 +57,20 @@ test("sub-piece sibling cuts sharing parent contours both emit their synthetic o
     ["bot", bot],
   ]);
   expect(outlinePath(top)).toBe("M0 -500L100 -500L100 -800L0 -800Z");
+
+  // Ancestor-owned unclaimed contours stay visible alongside synthetic siblings elsewhere.
+  const partial = {
+    cuts: [
+      cut("p0", [0], [0, 1]),
+      cut("p00", [0, 0], [0]),
+      cut("s10", [1, 0], [2], { outline: top }),
+      cut("s11", [1, 1], [2], { outline: bot }),
+    ],
+  };
+  expect(layers(partial).map((l) => [l.cut.id, l.contours, Boolean(l.outline)])).toEqual([
+    ["p0", [1], false],
+    ["p00", [0], false],
+    ["s10", [2], true],
+    ["s11", [2], true],
+  ]);
 });

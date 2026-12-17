@@ -782,6 +782,57 @@ def _clone_tree(node: Node) -> Node:
     )
 
 
+def _verify_subpiece_rows(glyph: Glyph, rows: Sequence[Json]) -> bool:
+    """Confirm serialized sub-piece outlines parse cleanly and reconstruct each complete layer's ink."""
+    held_outline: dict[str, list[list[object]] | None] = {}
+    held_contours: dict[str, set[int]] = {}
+    for row in rows:
+        for cut in row["cuts"]:
+            held_contours[cut["id"]] = set(cut["contours"])
+            held_outline[cut["id"]] = cut.get("outline")
+
+    def _is_anc(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
+        return len(a) < len(b) and b[: len(a)] == a
+
+    for row in rows:
+        if not row.get("complete"):
+            continue
+        cuts = row["cuts"]
+        if not any("outline" in c for c in cuts):
+            continue
+        layer = row.get("layer") or []
+        parent_id = I.cut_id(row["glyph"], layer) if layer else None
+        universe = (
+            held_contours.get(parent_id, set())
+            if parent_id is not None
+            else set(range(len(glyph.contours)))
+        )
+        paths_map = {tuple(c["path"]): c for c in cuts}
+        leaf_paths = [p for p in paths_map if not any(o != p and _is_anc(p, o) for o in paths_map)]
+        try:
+            cut_geoms = []
+            for p in leaf_paths:
+                c = paths_map[p]
+                if "outline" in c:
+                    cut_geoms.append(subpiece.contours_to_path(c["outline"]))
+                else:
+                    cut_geoms.append(subpiece.contours_to_path([glyph.contours[i] for i in sorted(c["contours"])]))
+            parent_outline = held_outline.get(parent_id) if parent_id is not None else None
+            parent_geom = (
+                subpiece.contours_to_path(parent_outline)
+                if parent_outline is not None
+                else subpiece.contours_to_path([glyph.contours[i] for i in sorted(universe)])
+            )
+            merged = G.union_of(cut_geoms)
+            xor = pathops.op(merged, parent_geom, pathops.PathOp.XOR)
+            xor.simplify()
+            if abs(xor.area) > max(0.03 * abs(parent_geom.area), 2.0 * G.EPS_AREA):
+                return False
+        except pathops.PathOpsError:
+            return False
+    return True
+
+
 def _read_subpiece(
     glyph: Glyph,
     drawings: Sequence[Drawing],
@@ -843,6 +894,8 @@ def _read_subpiece(
                     opener=opener,
                 )
             except Skipped:
+                continue
+            if not _verify_subpiece_rows(glyph, rows):
                 continue
             all_accepted = all(bool(r.get("chosen", False)) for r in rows)
             ev = rows[0].get("evidence") or {}
