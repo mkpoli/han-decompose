@@ -129,6 +129,8 @@ def survey(
     only: Sequence[str] | None = None,
     holds: set[str] | None = None,
     grain: GrainChoice = "piece",
+    *,
+    allow_subpiece: bool = False,
 ) -> Iterator[Outcome]:
     """Every character whose description reaches `target`, in code point order, read or skipped;
     with `only`, those of them it names, in its order. `holds` is `holders(table, target)` where
@@ -157,7 +159,17 @@ def survey(
                 assert glyph is not None
                 try:
                     others = [drawing, *(other for other in drawings if other is not drawing)]
-                    rows = read(glyph, others, description, root, table.glyph, whole=False, gate=gate, grain=grain)
+                    rows = read(
+                        glyph,
+                        others,
+                        description,
+                        root,
+                        table.glyph,
+                        whole=False,
+                        gate=gate,
+                        grain=grain,
+                        allow_subpiece=allow_subpiece,
+                    )
                 except Skipped as reason:
                     last = (reason.code, f"{drawing.id}, {count(cap, 'component')} deep: {reason.text}")
                     continue
@@ -192,16 +204,34 @@ def survey(
 _STATE: dict[str, object] = {}
 
 
-def _open(designs: Sequence[str], source: str, target: str, cache: Path | None, grain: GrainChoice) -> None:
+def _open(
+    designs: Sequence[str],
+    source: str,
+    target: str,
+    cache: Path | None,
+    grain: GrainChoice,
+    allow_subpiece: bool,
+) -> None:
     _STATE["drawings"] = [Drawing(face) for face in Chain.pinned(designs, cache).faces]
     _STATE["table"] = descriptions.table(source, cache)
     _STATE["holds"] = holders(descriptions.table(source, cache), target)
     _STATE["grain"] = grain
+    _STATE["allow_subpiece"] = allow_subpiece
 
 
 def _work(job: tuple[str, list[str]]) -> list[Outcome]:
     target, chars = job
-    return list(survey(_STATE["table"], _STATE["drawings"], target, chars, _STATE["holds"], _STATE["grain"]))  # type: ignore[arg-type]
+    return list(
+        survey(
+            _STATE["table"],  # type: ignore[arg-type]
+            _STATE["drawings"],  # type: ignore[arg-type]
+            target,
+            chars,
+            _STATE["holds"],  # type: ignore[arg-type]
+            _STATE["grain"],  # type: ignore[arg-type]
+            allow_subpiece=bool(_STATE["allow_subpiece"]),
+        )
+    )
 
 
 def run(
@@ -211,11 +241,15 @@ def run(
     workers: int = 4,
     cache: Path | None = None,
     grain: GrainChoice = "piece",
+    *,
+    allow_subpiece: bool = False,
 ) -> Iterator[Outcome]:
     """The survey of one component over the fonts of pinned designs and a pinned table, on several processes, in code
     point order whatever their number."""
     chars = sorted(holders(descriptions.table(source, cache), target))
     jobs = [(target, chars[at : at + 40]) for at in range(0, len(chars), 40)]
-    with ProcessPoolExecutor(workers, initializer=_open, initargs=(designs, source, target, cache, grain)) as pool:
+    with ProcessPoolExecutor(
+        workers, initializer=_open, initargs=(designs, source, target, cache, grain, allow_subpiece)
+    ) as pool:
         for outcomes in pool.map(_work, jobs):
             yield from outcomes

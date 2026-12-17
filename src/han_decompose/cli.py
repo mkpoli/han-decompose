@@ -103,9 +103,15 @@ def survey(
     ] = None,
     source: Annotated[str, typer.Option(help="The description source.")] = "babelstone",
     grain: Annotated[
-        Literal["piece", "contour", "auto"],
-        typer.Option(help="Unit grain: merged pieces, individual contours, or the font's declared grain."),
+        Literal["piece", "contour", "subpiece", "auto"],
+        typer.Option(
+            help="Unit grain: merged pieces, individual contours, neck-cut sub-pieces, or the font's declared grain."
+        ),
     ] = "piece",
+    allow_subpiece: Annotated[
+        bool,
+        typer.Option(help="Fall back to sub-piece neck cutting when a fused glyph cannot be dealt whole."),
+    ] = False,
     out: Annotated[Path | None, typer.Option(help="A folder to write outline and cut files into.")] = None,
     workers: Annotated[int, typer.Option(help="How many processes cut at once.")] = 4,
     cache: Annotated[Path | None, typer.Option(help="The cache folder the pinned files are in.")] = None,
@@ -121,7 +127,9 @@ def survey(
     read = accepted = characters = refused = 0
     reasons: dict[str, int] = {}
     try:
-        for outcome in surveys.run(component, designs, source, workers, cache, grain=grain):
+        for outcome in surveys.run(
+            component, designs, source, workers, cache, grain=grain, allow_subpiece=allow_subpiece
+        ):
             for glyph, record in outcome.glyphs.items():
                 store.record(*I.split_glyph_id(glyph), record)
             if outcome.readings is not None:
@@ -238,9 +246,15 @@ def read(
     ] = None,
     source: Annotated[str, typer.Option(help="The description source.")] = "babelstone",
     grain: Annotated[
-        Literal["piece", "contour", "auto"],
-        typer.Option(help="Unit grain: merged pieces, individual contours, or the font's declared grain."),
+        Literal["piece", "contour", "subpiece", "auto"],
+        typer.Option(
+            help="Unit grain: merged pieces, individual contours, neck-cut sub-pieces, or the font's declared grain."
+        ),
     ] = "piece",
+    allow_subpiece: Annotated[
+        bool,
+        typer.Option(help="Fall back to sub-piece neck cutting when a fused glyph cannot be dealt whole."),
+    ] = False,
     workers: Annotated[int, typer.Option(help="How many processes cut at once.")] = 4,
     blocks: Annotated[list[str] | None, typer.Option(help="Blocks of 256 code points to read, as `04e`.")] = None,
     cache: Annotated[Path | None, typer.Option(help="The cache folder the pinned files are in.")] = None,
@@ -251,7 +265,9 @@ def read(
     designs = design or DESIGNS
     total = libraries.Counts()
     try:
-        for block, counts in libraries.run(designs, source, out, workers, cache, blocks, grain=grain):
+        for block, counts in libraries.run(
+            designs, source, out, workers, cache, blocks, grain=grain, allow_subpiece=allow_subpiece
+        ):
             total.add(counts)
             typer.echo(f"{block}\t{counts.readings}\t{sum(counts.skipped.values())}", err=True)
         added = libraries.named(out, designs, cache)

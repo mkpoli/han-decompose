@@ -39,6 +39,8 @@
   "status.reviewed-wrong": "レビュー済み（不正解）",
   "grain.piece": "連結片",
   "grain.contour": "輪郭",
+  "grain.subpiece": "分割片",
+  "grain.stroke": "筆画",
   "reading.complete": "完全",
   "reading.partial": "部分",
   "reading.noCuts": "分割なし",

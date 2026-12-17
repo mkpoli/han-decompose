@@ -22,7 +22,7 @@
         glyph={resolved.glyph}
         viewBox={alone ? boxViewBox(cut.box) : EM_VIEWBOX}
         base={alone ? "none" : "faint"}
-        paints={[{ id: cut.id, contours: cut.contours, colour: alone ? "currentColor" : colour, refused: isRefused(cut) }]}
+        paints={[{ id: cut.id, contours: cut.contours, outline: cut.outline, colour: alone ? "currentColor" : colour, refused: isRefused(cut) }]}
       />
     </span>
   {/if}

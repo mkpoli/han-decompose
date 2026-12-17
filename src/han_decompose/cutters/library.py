@@ -93,6 +93,8 @@ def one(
     store: Store,
     counts: Counts,
     grain: GrainChoice = "piece",
+    *,
+    allow_subpiece: bool = False,
 ) -> None:
     """One description read on its subject's glyph, in the first font of the chain where it closes."""
     selector = f"U+{ord(description.subject):04X}"
@@ -113,7 +115,15 @@ def one(
         others = [drawing, *(other for other in drawings if other is not drawing)]
         try:
             rows = read(
-                glyph, others, description, description.tree(), table.glyph, gate=gate, opener=opening, grain=grain
+                glyph,
+                others,
+                description,
+                description.tree(),
+                table.glyph,
+                gate=gate,
+                opener=opening,
+                grain=grain,
+                allow_subpiece=allow_subpiece,
             )
         except Skipped as reason:
             last = (reason.code, f"{drawing.id}: {reason.text}")
@@ -152,10 +162,17 @@ def block_of(char: str) -> str:
 _STATE: dict[str, Any] = {}
 
 
-def _open(designs: Sequence[str], source: str, cache: Path | None, grain: GrainChoice) -> None:
+def _open(
+    designs: Sequence[str],
+    source: str,
+    cache: Path | None,
+    grain: GrainChoice,
+    allow_subpiece: bool,
+) -> None:
     _STATE["drawings"] = [Drawing(face) for face in Chain.pinned(designs, cache).faces]
     _STATE["table"] = descriptions.table(source, cache)
     _STATE["grain"] = grain
+    _STATE["allow_subpiece"] = allow_subpiece
 
 
 def _work(job: tuple[str, list[str], str]) -> tuple[str, Counts]:
@@ -163,9 +180,10 @@ def _work(job: tuple[str, list[str], str]) -> tuple[str, Counts]:
     store, counts = Store(), Counts()
     table: Table = _STATE["table"]
     grain: GrainChoice = _STATE["grain"]
+    allow_subpiece: bool = bool(_STATE["allow_subpiece"])
     for char in chars:
         for description in table.of(char):
-            one(description, _STATE["drawings"], table, store, counts, grain=grain)
+            one(description, _STATE["drawings"], table, store, counts, grain=grain, allow_subpiece=allow_subpiece)
     store.write(Path(out))
     # What a font keeps per component (fingerprints, gate references) is bounded, so a process
     # that reads a whole table does not grow without end.
@@ -188,6 +206,8 @@ def run(
     cache: Path | None = None,
     only: Sequence[str] | None = None,
     grain: GrainChoice = "piece",
+    *,
+    allow_subpiece: bool = False,
 ) -> Iterator[tuple[str, Counts]]:
     """Every description of a source read in the fonts of pinned designs, block by block, each block's files written
     under `out`. A block whose marker is already there is left as it is. `only` names blocks."""
@@ -202,7 +222,9 @@ def run(
         if (only is None or block in only) and not (out / "blocks" / f"{block}.json").exists()
     ]
     # Blocks differ in cost by an order of magnitude; one per task keeps the processes even.
-    with ProcessPoolExecutor(workers, initializer=_open, initargs=(designs, source, cache, grain)) as pool:
+    with ProcessPoolExecutor(
+        workers, initializer=_open, initargs=(designs, source, cache, grain, allow_subpiece)
+    ) as pool:
         yield from pool.map(_work, jobs, chunksize=1)
 
 

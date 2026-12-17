@@ -47,11 +47,11 @@
           <figcaption>{t("review.host")}</figcaption>
         </figure>
         <figure>
-          <GlyphSvg glyph={r.glyph} base="faint" paints={[{ id: cut.id, contours: cut.contours, colour }]} label={t("review.cut")} />
+          <GlyphSvg glyph={r.glyph} base="faint" paints={[{ id: cut.id, contours: cut.contours, outline: cut.outline, colour }]} label={t("review.cut")} />
           <figcaption>{t("review.cut")}</figcaption>
         </figure>
         <figure>
-          <GlyphSvg glyph={r.glyph} viewBox={boxViewBox(cut.box)} base="none" paints={[{ id: cut.id, contours: cut.contours }]} label={t("review.part")} />
+          <GlyphSvg glyph={r.glyph} viewBox={boxViewBox(cut.box)} base="none" paints={[{ id: cut.id, contours: cut.contours, outline: cut.outline }]} label={t("review.part")} />
           <figcaption>{t("review.part")}</figcaption>
         </figure>
         {#await referenceGlyph(rel, cut.component) then ref}

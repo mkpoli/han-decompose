@@ -2,7 +2,7 @@
   // A glyph drawn from its outline: the em square with y up, the ink in the current colour. Sets of
   // contours are painted over the ink, each in one colour; a refused cut is hatched, never coloured.
   import type { Glyph } from "../lib/format1";
-  import { contoursPath, EM_VIEWBOX } from "../lib/path.ts";
+  import { contoursPath, EM_VIEWBOX, outlinePath } from "../lib/path.ts";
   import type { Paint } from "../lib/reading.ts";
 
   let {
@@ -26,7 +26,9 @@
   const uid = $props.id();
   const hatch = `${uid}-hatch`;
   const whole = $derived(base === "none" ? "" : contoursPath(glyph));
-  const shapes = $derived(paints.map((p) => ({ ...p, d: contoursPath(glyph, p.contours) })));
+  const shapes = $derived(
+    paints.map((p) => ({ ...p, d: p.outline ? outlinePath(p.outline) : contoursPath(glyph, p.contours) }))
+  );
 </script>
 
 <svg class="glyph" {viewBox} role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : "true"}>
