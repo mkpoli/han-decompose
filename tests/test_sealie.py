@@ -5,12 +5,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from han_decompose import identifiers as I
 from han_decompose.schema import validate
 from han_decompose.sealie import (
     analyze_part_clusters,
     build_sqlite,
     connected_pieces,
+    cutter,
     export_han_decompose,
     extract_sealie_cuts,
     find_parts,
@@ -180,3 +183,78 @@ def test_recursive_extract_sqlite_export_and_cluster(tmp_path: Path) -> None:
     )
     assert cluster_res.total == 2
     assert len(cluster_res.clusters) == 1
+
+
+def test_reviewed_nested_partition_and_source_guards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Give the fixture interleaved stroke indices so slicing the IDS bounding box cannot recover the mask.
+    glyph = parse_svg_strokes(_SVG_LEFT_RIGHT)
+    glyphs = {"3D001": glyph}
+    modern = {"3D001": "甲"}
+    ids = {"甲": ["⿰十乙"], "乙": ["⿰日攵"]}
+    path = (1, 1)
+    spine = cutter.review_ids_spine("甲", path, ids)
+    assert spine == ["⿰十乙", "⿰日攵"]
+    assert cutter.review_ids_spine("甲", (1,), {"甲": ["⿰&CDP-0001;攴"]}) == ["⿰&CDP-0001;攴"]
+    record = {"path": "1.1", "ids": spine, "geometry": cutter.review_geometry(glyph), "strokes": [0, 3]}
+    review_file = tmp_path / "review.json"
+    monkeypatch.setattr(cutter, "_REVIEW_FILE", review_file)
+    review_file.write_text(json.dumps({"3D001": record}))
+
+    cuts = {c.path: c for c in extract_sealie_cuts(glyphs, modern, ids)}
+    assert cuts[path].part == "攴"
+    assert cuts[path].strokes == (0, 3)
+    assert cuts[path].tier == "reviewed"
+    assert set(cuts[(0,)].strokes).isdisjoint(cuts[(1,)].strokes)
+    assert set(cuts[(0,)].strokes) | set(cuts[(1,)].strokes) == set(range(4))
+    assert set(cuts[(1, 0)].strokes).isdisjoint(cuts[path].strokes)
+    assert set(cuts[(1, 0)].strokes) | set(cuts[path].strokes) == set(cuts[(1,)].strokes)
+
+    # Other nested IDS readings select their own geometry.
+    other_ids = {**ids, "乙": ["⿱日攵"]}
+    assert all(c.tier != "reviewed" for c in extract_sealie_cuts(glyphs, modern, other_ids))
+
+    # The same IDS in a revised drawing cannot reuse old stroke indices.
+    glyphs["3D001"] = [stroke + 1 for stroke in glyph]
+    revised = extract_sealie_cuts(glyphs, modern, ids)
+    review_file.write_text("{}")
+    assert revised == extract_sealie_cuts(glyphs, modern, ids)
+
+
+def test_reviewed_ternary_partition_and_withheld_boundary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    glyph = parse_svg_strokes(_SVG_LEFT_RIGHT)
+    glyphs = {"3D001": glyph}
+    modern = {"3D001": "甲"}
+    ids = {"甲": ["⿲十攴日"]}
+    record = {"path": "1", "ids": ids["甲"], "geometry": cutter.review_geometry(glyph), "strokes": [0, 3]}
+    review_file = tmp_path / "review.json"
+    monkeypatch.setattr(cutter, "_REVIEW_FILE", review_file)
+    review_file.write_text(json.dumps({"3D001": record}))
+    cuts = extract_sealie_cuts(glyphs, modern, ids)
+    assert sorted(i for cut in cuts for i in cut.strokes) == list(range(4))
+    assert next(cut for cut in cuts if cut.part == "攴").strokes == (0, 3)
+    export_dir = tmp_path / "export"
+    assert export_han_decompose(export_dir, glyphs, cuts, modern)["readings"] == 1
+    shard = next((export_dir / "cuts" / "sealie@1.4.0").glob("*.json"))
+    reading = json.loads(shard.read_text())["readings"][0]
+    reviewed = next(cut for cut in reading["cuts"] if cut["path"] == [1])
+    assert reviewed["division"] == "reviewed"
+    assert reviewed["status"] == "reviewed-right"
+
+    review_file.write_text(json.dumps({"3D001": {**record, "strokes": None}}))
+    assert all(cut.part != "攴" for cut in extract_sealie_cuts(glyphs, modern, ids))
+
+    ids = {"甲": ["⿰十攴"]}
+    review_file.write_text(json.dumps({"3D001": {**record, "ids": ids["甲"], "strokes": None}}))
+    partial = extract_sealie_cuts(glyphs, modern, ids)
+    assert [(cut.part, cut.strokes) for cut in partial] == [("十", (0, 1))]
+    export_han_decompose(export_dir, glyphs, partial, modern)
+    assert json.loads(shard.read_text())["readings"][0]["complete"] is False
+
+    # Either kind of review expires with its source drawing.
+    newer = {"3D001": [stroke + 1 for stroke in glyph]}
+    review_file.write_text("{}")
+    baseline = extract_sealie_cuts(newer, modern, ids)
+    assert [(c.part, c.strokes) for c in baseline] == [("十", (0, 1)), ("攴", (2, 3))]
+    for mask in (None, [0, 3]):
+        review_file.write_text(json.dumps({"3D001": {**record, "ids": ids["甲"], "strokes": mask}}))
+        assert extract_sealie_cuts(newer, modern, ids) == baseline
