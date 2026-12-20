@@ -69,12 +69,17 @@ def thin(mask: Mask) -> Mask:
     return current
 
 
-def line(ink: G.Path) -> G.Array:
-    """The centre line of a shape, as the centres of its pixels in widths of the grid."""
-    mask = filled.raster(filled.rings(G.commands_of(ink)), SIDE) > 0.5
+def line_from_rings(found: list[G.Array]) -> G.Array:
+    """The centre line of already-flattened rings, as pixel centres in widths of the grid."""
+    mask = filled.raster(found, SIDE) > 0.5
     lines = thin(mask)
     ys, xs = np.nonzero(lines)
     return np.column_stack([(xs + 0.5) / SIDE, (ys + 0.5) / SIDE])
+
+
+def line(ink: G.Path) -> G.Array:
+    """The centre line of a shape, as the centres of its pixels in widths of the grid."""
+    return line_from_rings(filled.rings(G.commands_of(ink)))
 
 
 def away(cut: G.Array, reference: G.Array) -> float:
@@ -82,5 +87,7 @@ def away(cut: G.Array, reference: G.Array) -> float:
     reference's."""
     if len(cut) == 0 or len(reference) == 0:
         return float("nan")
-    distances = np.sqrt(((cut[:, None, :] - reference[None, :, :]) ** 2).sum(axis=2))
-    return float(np.nanmean(distances.min(axis=1)))
+    dx = cut[:, 0:1] - reference[:, 0]
+    dy = cut[:, 1:2] - reference[:, 1]
+    d2 = dx * dx + dy * dy
+    return float(np.nanmean(np.sqrt(d2.min(axis=1))))

@@ -73,13 +73,17 @@ def raster(found: list[G.Array], side: int, sub: int = SUB) -> G.Array:
     y0 = (edges[:, 1] - miny) / height
     x1 = (edges[:, 2] - minx) / width
     y1 = (edges[:, 3] - miny) / height
+    dy = y1 - y0
+    non_horiz = dy != 0.0
+    x0, y0, x1, y1 = x0[non_horiz], y0[non_horiz], x1[non_horiz], y1[non_horiz]
+    slope = (x1 - x0) / dy[non_horiz]
     centres = (np.arange(fine) + 0.5) / fine
     grid = np.zeros((fine, fine), dtype=np.uint8)
     for row, y in enumerate(centres):
         hit = (y0 > y) != (y1 > y)
         if not hit.any():
             continue
-        crossings = np.sort(x0[hit] + (x1[hit] - x0[hit]) * (y - y0[hit]) / (y1[hit] - y0[hit]))
+        crossings = np.sort(x0[hit] + slope[hit] * (y - y0[hit]))
         grid[row] = np.searchsorted(crossings, centres, side="right") % 2
     out: Any = grid.reshape(side, sub, side, sub).mean(axis=(1, 3))
     return np.asarray(out, dtype=np.float64)

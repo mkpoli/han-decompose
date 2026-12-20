@@ -107,6 +107,19 @@ def _sample_at_arc(pts: G.Array, cum: G.Array, perim: float, target: float) -> t
     return (float(p0[0] + (p1[0] - p0[0]) * t), float(p0[1] + (p1[1] - p0[1]) * t))
 
 
+def _sample_at_arcs(pts: G.Array, cum: G.Array, perim: float, targets: G.Array) -> G.Array:
+    """Vectorized points along the closed polyline at wrapped arc distances `targets`."""
+    n = len(pts)
+    s = np.mod(targets, perim)
+    idx = np.clip(np.searchsorted(cum, s, side="right") - 1, 0, n - 1)
+    nxt = (idx + 1) % n
+    s0 = cum[idx]
+    s1 = np.where(nxt > 0, cum[nxt], perim)
+    span = np.maximum(s1 - s0, 1e-9)
+    t = (s - s0) / span
+    return np.asarray(pts[idx] + (pts[nxt] - pts[idx]) * t[:, None], dtype=np.float64)
+
+
 def find_notches(
     ring: Sequence[tuple[float, float]],
     *,
@@ -123,35 +136,49 @@ def find_notches(
     if perim < 4.0 * window:
         return []
 
+    back = _sample_at_arcs(pts, cum, perim, cum - window)
+    fwd = _sample_at_arcs(pts, cum, perim, cum + window)
+    vin = pts - back
+    vout = fwd - pts
+    lin = np.hypot(vin[:, 0], vin[:, 1])
+    lout = np.hypot(vout[:, 0], vout[:, 1])
+    valid = (lin >= 1e-6) & (lout >= 1e-6)
+    if not valid.any():
+        return []
+    vin_u = np.zeros_like(vin)
+    vout_u = np.zeros_like(vout)
+    vin_u[valid] = vin[valid] / lin[valid, None]
+    vout_u[valid] = vout[valid] / lout[valid, None]
+    cross = vin_u[:, 0] * vout_u[:, 1] - vin_u[:, 1] * vout_u[:, 0]
+    reflex = valid & (cross < 0.0)
+    if not reflex.any():
+        return []
+    idxs = np.nonzero(reflex)[0]
+    dot = np.clip(vin_u[idxs, 0] * vout_u[idxs, 0] + vin_u[idxs, 1] * vout_u[idxs, 1], -1.0, 1.0)
+    turns = np.arctan2(-cross[idxs], dot)
+    keep = turns >= min_turn
+    if not keep.any():
+        return []
+    idxs = idxs[keep]
+    turns = turns[keep]
+    bis = vin_u[idxs] - vout_u[idxs]
+    blen = np.hypot(bis[:, 0], bis[:, 1])
+
     raw: list[Notch] = []
-    for i in range(len(pts)):
-        si = float(cum[i])
-        px, py = float(pts[i, 0]), float(pts[i, 1])
-        bx, by = _sample_at_arc(pts, cum, perim, si - window)
-        fx, fy = _sample_at_arc(pts, cum, perim, si + window)
-        vin_x, vin_y = px - bx, py - by
-        vout_x, vout_y = fx - px, fy - py
-        lin = math.hypot(vin_x, vin_y)
-        lout = math.hypot(vout_x, vout_y)
-        if lin < 1e-6 or lout < 1e-6:
+    for k in range(len(idxs)):
+        bl = float(blen[k])
+        if bl < 1e-6:
             continue
-        vin_x /= lin
-        vin_y /= lin
-        vout_x /= lout
-        vout_y /= lout
-        # Walking CCW, a right turn (cross < 0) is a concave notch; vin - vout points into ink.
-        cross = vin_x * vout_y - vin_y * vout_x
-        if cross >= 0:
-            continue
-        dot = max(-1.0, min(1.0, vin_x * vout_x + vin_y * vout_y))
-        turn = math.atan2(-cross, dot)
-        if turn < min_turn:
-            continue
-        bis_x, bis_y = vin_x - vout_x, vin_y - vout_y
-        blen = math.hypot(bis_x, bis_y)
-        if blen < 1e-6:
-            continue
-        raw.append(Notch((px, py), i, si, turn, (bis_x / blen, bis_y / blen)))
+        i = int(idxs[k])
+        raw.append(
+            Notch(
+                (float(pts[i, 0]), float(pts[i, 1])),
+                i,
+                float(cum[i]),
+                float(turns[k]),
+                (float(bis[k, 0]) / bl, float(bis[k, 1]) / bl),
+            )
+        )
 
     if not raw:
         return []
@@ -168,6 +195,20 @@ def find_notches(
         clusters.pop()
 
     return [max(cluster, key=lambda n: n.turn) for cluster in clusters]
+
+
+def _point_in_edges(x: float, y: float, edges: G.Array) -> bool:
+    """Scalar even-odd point-in-polygon test against `(M, 4)` flattened edges."""
+    if not len(edges):
+        return False
+    y0, y1 = edges[:, 1], edges[:, 3]
+    hit = (y0 > y) != (y1 > y)
+    if not hit.any():
+        return False
+    x0, x1 = edges[hit, 0], edges[hit, 2]
+    yh0, yh1 = y0[hit], y1[hit]
+    xh = x0 + (x1 - x0) * (y - yh0) / (yh1 - yh0)
+    return bool(int(np.count_nonzero(xh > x)) & 1)
 
 
 def _points_in_edges(xs: G.Array, ys: G.Array, edges: G.Array) -> np.ndarray:
@@ -206,6 +247,7 @@ def _chord_crosses_edges(
     *,
     edge_dx: G.Array | None = None,
     edge_dy: G.Array | None = None,
+    edge_bounds: tuple[G.Array, G.Array, G.Array, G.Array] | None = None,
 ) -> bool:
     """Whether the open interior of segment `(p0, p1)` properly crosses any boundary edge."""
     if not len(edges):
@@ -219,9 +261,20 @@ def _chord_crosses_edges(
     # Shrink chord slightly from endpoints so touching the boundary at p0/p1 is not flagged.
     pad = min(2.0 / length, 0.15)
     t_lo, t_hi = pad, 1.0 - pad
-    cx, cy = edges[:, 0], edges[:, 1]
-    ex = (edges[:, 2] - cx) if edge_dx is None else edge_dx
-    ey = (edges[:, 3] - cy) if edge_dy is None else edge_dy
+    if edge_bounds is not None:
+        emin_x, emax_x, emin_y, emax_y = edge_bounds
+        cmin_x, cmax_x = (ax, bx) if ax <= bx else (bx, ax)
+        cmin_y, cmax_y = (ay, by) if ay <= by else (by, ay)
+        near = (emax_x >= cmin_x) & (emin_x <= cmax_x) & (emax_y >= cmin_y) & (emin_y <= cmax_y)
+        if not near.any():
+            return False
+        cx, cy = edges[near, 0], edges[near, 1]
+        ex = (edges[near, 2] - cx) if edge_dx is None else edge_dx[near]
+        ey = (edges[near, 3] - cy) if edge_dy is None else edge_dy[near]
+    else:
+        cx, cy = edges[:, 0], edges[:, 1]
+        ex = (edges[:, 2] - cx) if edge_dx is None else edge_dx
+        ey = (edges[:, 3] - cy) if edge_dy is None else edge_dy
     denom = dx * ey - dy * ex
     valid = np.abs(denom) > 1e-9
     if not valid.any():
@@ -245,14 +298,13 @@ def _chord_inside_piece(
     *,
     edge_dx: G.Array | None = None,
     edge_dy: G.Array | None = None,
+    edge_bounds: tuple[G.Array, G.Array, G.Array, G.Array] | None = None,
 ) -> bool:
     """Whether segment `(p0, p1)` stays strictly inside the piece's ink without crossing any edge."""
     # Cheap midpoint test rejects most exterior chords before testing all samples or edge crossings.
-    mx = np.asarray([0.5 * (p0[0] + p1[0])], dtype=np.float64)
-    my = np.asarray([0.5 * (p0[1] + p1[1])], dtype=np.float64)
-    if not bool(_points_in_edges(mx, my, edges)[0]):
+    if not _point_in_edges(0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1]), edges):
         return False
-    if _chord_crosses_edges(p0, p1, edges, edge_dx=edge_dx, edge_dy=edge_dy):
+    if _chord_crosses_edges(p0, p1, edges, edge_dx=edge_dx, edge_dy=edge_dy, edge_bounds=edge_bounds):
         return False
     ts = _CHORD_TS if samples == 9 else np.linspace(0.1, 0.9, samples)
     xs = p0[0] + (p1[0] - p0[0]) * ts
@@ -329,6 +381,12 @@ def candidate_necks(
         return []
     edge_dx = edges[:, 2] - edges[:, 0]
     edge_dy = edges[:, 3] - edges[:, 1]
+    edge_bounds = (
+        np.minimum(edges[:, 0], edges[:, 2]),
+        np.maximum(edges[:, 0], edges[:, 2]),
+        np.minimum(edges[:, 1], edges[:, 3]),
+        np.maximum(edges[:, 1], edges[:, 3]),
+    )
 
     # Pick outer ring(s): the ring with largest absolute area is the piece's outer boundary.
     ring_arrays = [_ring_array(r) for r in rings]
@@ -364,7 +422,9 @@ def candidate_necks(
             align_j = -(nj.bisector[0] * ux + nj.bisector[1] * uy)
             if align_i < 0.05 or align_j < 0.05:
                 continue
-            if not _chord_inside_piece(ni.point, nj.point, edges, edge_dx=edge_dx, edge_dy=edge_dy):
+            if not _chord_inside_piece(
+                ni.point, nj.point, edges, edge_dx=edge_dx, edge_dy=edge_dy, edge_bounds=edge_bounds
+            ):
                 continue
             score = dist / (0.65 + 0.35 * 0.5 * (align_i + align_j))
             raw.append(Neck(ni.point, nj.point, dist, score))
@@ -396,7 +456,9 @@ def candidate_necks(
             if hit is None:
                 continue
             pt, dist = hit
-            if not _chord_inside_piece(ni.point, pt, edges, edge_dx=edge_dx, edge_dy=edge_dy):
+            if not _chord_inside_piece(
+                ni.point, pt, edges, edge_dx=edge_dx, edge_dy=edge_dy, edge_bounds=edge_bounds
+            ):
                 continue
             # Slight penalty vs true notch-to-notch pairs so double-notch necks rank first.
             score = (dist * 1.15) / max(0.5, math.cos(rad))
@@ -500,8 +562,6 @@ def split_at_chord(
                 continue
             px = mx + sign * (hw + 0.6) * nx
             py = my + sign * (hw + 0.6) * ny
-            probe_x = np.asarray([px], dtype=np.float64)
-            probe_y = np.asarray([py], dtype=np.float64)
             owner: int | None = None
             for idx, b in enumerate(part_bounds):
                 if b is None or px < b[0] or px > b[2] or py < b[1] or py > b[3]:
@@ -510,7 +570,7 @@ def split_at_chord(
                 if edges is None:
                     edges = G.edges_of(parts[idx])
                     part_edges[idx] = edges
-                if bool(_points_in_edges(probe_x, probe_y, edges)[0]):
+                if _point_in_edges(px, py, edges):
                     owner = idx
                     break
             if owner is None:

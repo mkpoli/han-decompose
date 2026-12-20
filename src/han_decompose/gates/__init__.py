@@ -61,7 +61,12 @@ def references(drawings: Sequence[Drawing], selector: str) -> list[Reference]:
                 drawing.kept[key] = None
             else:
                 ink = G.union_of(glyph.pieces)
-                drawing.kept[key] = Reference(f"{drawing.id}/{selector}", filled.mask(ink), skeleton.line(ink))
+                found_rings = filled.rings(G.commands_of(ink))
+                drawing.kept[key] = Reference(
+                    f"{drawing.id}/{selector}",
+                    filled.raster(found_rings, filled.SIDE),
+                    skeleton.line_from_rings(found_rings),
+                )
         if drawing.kept[key] is not None:
             found.append(drawing.kept[key])
     return found
@@ -70,9 +75,10 @@ def references(drawings: Sequence[Drawing], selector: str) -> list[Reference]:
 def check(ink: G.Path, against: Sequence[Reference]) -> dict[str, Reading]:
     """Both checks of one cut's ink. The skeleton check charges only for centre line the cut adds;
     the filled check for any difference of figure."""
-    line = skeleton.line(ink)
+    found_rings = filled.rings(G.commands_of(ink))
+    line = skeleton.line_from_rings(found_rings)
     away, glyph = min((skeleton.away(line, reference.line), reference.glyph) for reference in against)
-    mask = filled.mask(ink)
+    mask = filled.raster(found_rings, filled.SIDE)
     apart, other = min((1 - filled.iou(mask, reference.mask), reference.glyph) for reference in against)
     return {
         "skeleton": _reading(away, skeleton.LIMIT, glyph),

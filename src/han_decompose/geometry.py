@@ -161,13 +161,38 @@ def commands_of(path: Path) -> list[list[Command]]:
     return contours
 
 
-def piece_order(path: Path) -> tuple[Any, ...]:
+class _PieceOrderKey:
+    """Lazy sort key for `piece_order`: compares rounded bounds and area first, and only
+    canonicalizes `commands_of(path)` on an exact tie."""
+
+    __slots__ = ("_path", "_head", "_tail")
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._head = (*(round(value, 3) for value in path.bounds), round(abs(path.area), 3))
+        self._tail: list[Command] | None = None
+
+    def _commands(self) -> list[Command]:
+        if self._tail is None:
+            self._tail = [command for contour in commands_of(self._path) for command in contour]
+        return self._tail
+
+    def __lt__(self, other: object) -> bool:
+        if not isinstance(other, _PieceOrderKey):
+            return NotImplemented
+        if self._head != other._head:
+            return self._head < other._head
+        return self._commands() < other._commands()
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, _PieceOrderKey):
+            return NotImplemented
+        return self._head == other._head and self._commands() == other._commands()
+
+
+def piece_order(path: Path) -> _PieceOrderKey:
     """A total order on pieces: where it sits, how big it is, what it draws."""
-    return (
-        *(round(value, 3) for value in path.bounds),
-        round(abs(path.area), 3),
-        [command for contour in commands_of(path) for command in contour],
-    )
+    return _PieceOrderKey(path)
 
 
 def rings_of(path: Path) -> list[list[tuple[float, float]]]:
@@ -309,19 +334,25 @@ def coverage(edges: Array, box: Box, side: int, sub: int, *, winding: bool = Fal
     grid = np.zeros((fine, fine), dtype=np.float64)
     if len(edges):
         x0, y0, x1, y1 = edges[:, 0], edges[:, 1], edges[:, 2], edges[:, 3]
+        dy = y1 - y0
+        non_horiz = dy != 0.0
+        x0, y0, x1, y1 = x0[non_horiz], y0[non_horiz], x1[non_horiz], y1[non_horiz]
+        slope = (x1 - x0) / dy[non_horiz]
+        if winding:
+            dirs_all = np.where(y1 > y0, 1, -1)
         for row in range(fine):
             y = ys[row]
             hit = (y0 > y) != (y1 > y)
             if not hit.any():
                 continue
-            xs_hit = x0[hit] + (x1[hit] - x0[hit]) * (y - y0[hit]) / (y1[hit] - y0[hit])
+            xs_hit = x0[hit] + slope[hit] * (y - y0[hit])
             if not winding:
                 crossings = np.sort(xs_hit)
                 grid[row] = np.searchsorted(crossings, xs, side="left") % 2
             else:
                 order = np.argsort(xs_hit)
                 crossings = xs_hit[order]
-                dirs = np.where(y1[hit][order] > y0[hit][order], 1, -1)
+                dirs = dirs_all[hit][order]
                 prefix = np.concatenate(([0], np.cumsum(dirs)))
                 grid[row] = (prefix[np.searchsorted(crossings, xs, side="left")] != 0).astype(np.float64)
     return grid.reshape(side, sub, side, sub).sum(axis=(1, 3)) / (sub * sub)
