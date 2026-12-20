@@ -235,7 +235,7 @@ def test_reviewed_ternary_partition_and_withheld_boundary(tmp_path: Path, monkey
     export_dir = tmp_path / "export"
     assert export_han_decompose(export_dir, glyphs, cuts, modern)["readings"] == 1
     shard = next((export_dir / "cuts" / "sealie@1.4.0").glob("*.json"))
-    reading = json.loads(shard.read_text())["readings"][0]
+    reading = json.loads(shard.read_text(encoding="utf-8"))["readings"][0]
     reviewed = next(cut for cut in reading["cuts"] if cut["path"] == [1])
     assert reviewed["division"] == "reviewed"
     assert reviewed["status"] == "reviewed-right"
@@ -248,7 +248,7 @@ def test_reviewed_ternary_partition_and_withheld_boundary(tmp_path: Path, monkey
     partial = extract_sealie_cuts(glyphs, modern, ids)
     assert [(cut.part, cut.strokes) for cut in partial] == [("十", (0, 1))]
     export_han_decompose(export_dir, glyphs, partial, modern)
-    assert json.loads(shard.read_text())["readings"][0]["complete"] is False
+    assert json.loads(shard.read_text(encoding="utf-8"))["readings"][0]["complete"] is False
 
     # Either kind of review expires with its source drawing.
     newer = {"3D001": [stroke + 1 for stroke in glyph]}
@@ -258,3 +258,52 @@ def test_reviewed_ternary_partition_and_withheld_boundary(tmp_path: Path, monkey
     for mask in (None, [0, 3]):
         review_file.write_text(json.dumps({"3D001": {**record, "ids": ids["甲"], "strokes": mask}}))
         assert extract_sealie_cuts(newer, modern, ids) == baseline
+
+
+def test_export_entity_numbered_and_unexportable_ids_alternatives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    glyph = parse_svg_strokes(_SVG_LEFT_RIGHT)
+    monkeypatch.setattr(cutter, "_REVIEW_FILE", tmp_path / "empty.json")
+    (tmp_path / "empty.json").write_text("{}", encoding="utf-8")
+
+    # 1. CHISE entity operand exports as chise:<id> (not dropped).
+    glyphs = {"3D001": glyph}
+    modern = {"3D001": "甲"}
+    entity_ids = {"甲": ["⿰&CDP-0001;攴", "⿰十攴"]}
+    cuts = extract_sealie_cuts(glyphs, modern, entity_ids)
+    export_dir = tmp_path / "export_entity"
+    assert export_han_decompose(export_dir, glyphs, cuts, modern)["readings"] == 1
+    shard = next((export_dir / "cuts" / "sealie@1.4.0").glob("*.json"))
+    reading = json.loads(shard.read_text(encoding="utf-8"))["readings"][0]
+    assert reading["text"] == "⿰&chise:CDP-0001;攴"
+    assert [c["class"] for c in reading["cuts"]] == ["chise:CDP-0001", "u:6534"]
+
+    # 2. Unexportable earlier alternative (stroke chain / malformed entity) falls through to exportable reading.
+    fallback_ids = {"甲": ["⿰#(丿𠃊)攴", "⿰&bad:entity;攴", "⿰十攴"]}
+    cuts_fb = extract_sealie_cuts(glyphs, modern, fallback_ids)
+    export_fb = tmp_path / "export_fallback"
+    assert export_han_decompose(export_fb, glyphs, cuts_fb, modern)["readings"] == 1
+    shard_fb = next((export_fb / "cuts" / "sealie@1.4.0").glob("*.json"))
+    reading_fb = json.loads(shard_fb.read_text(encoding="utf-8"))["readings"][0]
+    assert reading_fb["text"] == "⿰十攴"
+
+    # 3. BabelStone numbered operand {N} keeps original IDS for review matching and exports as bsp:N.
+    numbered_ids = {"甲": ["⿲艹{3}攴"]}
+    record = {
+        "path": "2",
+        "ids": ["⿲艹{3}攴"],
+        "geometry": cutter.review_geometry(glyph),
+        "strokes": [2, 3],
+    }
+    review_file = tmp_path / "review_num.json"
+    review_file.write_text(json.dumps({"3D001": record}), encoding="utf-8")
+    monkeypatch.setattr(cutter, "_REVIEW_FILE", review_file)
+    cuts_num = extract_sealie_cuts(glyphs, modern, numbered_ids)
+    assert any(c.tier == "reviewed" and c.part == "攴" for c in cuts_num)
+    export_num = tmp_path / "export_num"
+    assert export_han_decompose(export_num, glyphs, cuts_num, modern)["readings"] == 1
+    shard_num = next((export_num / "cuts" / "sealie@1.4.0").glob("*.json"))
+    reading_num = json.loads(shard_num.read_text(encoding="utf-8"))["readings"][0]
+    assert reading_num["text"] == "⿲艹&bsp:3;攴"
+    assert [c["class"] for c in reading_num["cuts"]] == ["u:8279", "bsp:3", "u:6534"]

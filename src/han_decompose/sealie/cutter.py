@@ -20,6 +20,7 @@ from numpy.typing import NDArray
 
 from .. import __version__, tsv
 from .. import identifiers as I
+from ..descriptions import name_components
 from ..ids import ARITY, place, tokens
 from ..schema import Json, validate
 from .centerline import (
@@ -156,10 +157,26 @@ def _node_label(node: IdsNode, canonical: bool = True) -> str:
     return op + "".join(_node_label(k, canonical=canonical) for k in kids)
 
 
+def _is_exportable_tree(expr: str, node: IdsNode) -> bool:
+    _, unnamed = name_components(expr)
+    if unnamed is not None:
+        return False
+    if isinstance(node, tuple):
+        for child in node[1]:
+            child_text, child_unnamed = name_components(_node_label(child, canonical=False))
+            if child_unnamed is not None:
+                return False
+            try:
+                I.component_of(child_text)
+            except ValueError:
+                return False
+    return True
+
+
 def _first_tree(ch: str, ids_map: Mapping[str, Sequence[str]]) -> tuple[str | None, IdsNode | None]:
     for expr in ids_map.get(ch, ()):
         parsed = parse_ids_expr(expr)
-        if isinstance(parsed, tuple):
+        if isinstance(parsed, tuple) and _is_exportable_tree(expr, parsed):
             return expr, parsed
     return None, None
 
@@ -504,7 +521,8 @@ def _seal_ref_for(part: str, template_id: str | None, han_to_seal_cp: Mapping[st
     if len(part) == 1:
         return I.component_of(part)
     if part[:1] in I.OPERATORS:
-        return I.component("ids", part)
+        norm, unnamed = name_components(part)
+        return I.component("ids", norm if unnamed is None else part)
     return I.component("seal", I.h8(part))
 
 
@@ -834,8 +852,11 @@ def export_han_decompose(
         glyph_ref = I.glyph_id(font_id, sel)
         outline_glyph = outlines_by_shard[sh][sel]
         n_strokes = len(outline_glyph["contours"])
-        text = cp_cuts[0].ids
-        if not text or text[0] not in I.OPERATORS:
+        raw_text = cp_cuts[0].ids
+        if not raw_text or raw_text[0] not in I.OPERATORS:
+            continue
+        text, unnamed = name_components(raw_text)
+        if unnamed is not None:
             continue
         structure = I.structure_id(text)
         # Split editorial template cuts vs derived recursive cuts cleanly
@@ -847,7 +868,10 @@ def export_han_decompose(
         valid_reading = True
         for c in sorted(cp_cuts, key=lambda x: x.path):
             try:
-                cls_ref = I.component_of(c.raw_part)
+                operand, operand_unnamed = name_components(c.raw_part)
+                if operand_unnamed is not None:
+                    raise ValueError(operand_unnamed)
+                cls_ref = I.component_of(operand)
             except ValueError:
                 valid_reading = False
                 break
