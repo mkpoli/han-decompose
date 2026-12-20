@@ -97,6 +97,207 @@
       "style": "serif",
       "design": "babelstone-han",
       "grain": "piece"
+    },
+    {
+      "id": "wenjin-mincho-p0@2.101",
+      "name": "WenJin Mincho Plane 0",
+      "version": "2.101",
+      "nameVersion": "Version 2.101;addfeatures 5.0.1",
+      "file": "WenJinMinchoP0-Regular-2.101.ttf",
+      "url": "https://github.com/takushun-wu/WenJinMincho/raw/v2.101/ttf/WenJinMinchoP0-Regular.ttf",
+      "sha256": "dcfba47ed994c4326bc9e36f2a1d9b6ebf9272a19841b7b50a5a489f259351b9",
+      "upem": 1000,
+      "licence": "OFL-1.1",
+      "licenceEvidence": "the font's name table, record 13 (licence description)",
+      "licenceFile": "OFL-1.1.txt",
+      "copyright": "Copyright (c) 2024-2026, Takushun Wu (https://github.com/takushun-wu/), with Reserved Font Name 'WenJin Mincho', '文津宋体', '文津宋體', '文津明朝', '문진(文津) 명조'.",
+      "reservedNames": [
+        "WenJin Mincho",
+        "文津宋体",
+        "文津宋體",
+        "文津明朝",
+        "문진(文津) 명조"
+      ],
+      "style": "serif",
+      "design": "wenjin-mincho",
+      "grain": "piece"
+    },
+    {
+      "id": "wenjin-mincho-p2@2.101",
+      "name": "WenJin Mincho Plane 2",
+      "version": "2.101",
+      "nameVersion": "Version 2.101;addfeatures 5.0.1",
+      "file": "WenJinMinchoP2-Regular-2.101.ttf",
+      "url": "https://github.com/takushun-wu/WenJinMincho/raw/v2.101/ttf/WenJinMinchoP2-Regular.ttf",
+      "sha256": "f15903a01ebf4c2cad9406721484284916458f1cf7ccdaa9845c941890cd7772",
+      "upem": 1000,
+      "licence": "OFL-1.1",
+      "licenceEvidence": "the font's name table, record 13 (licence description)",
+      "licenceFile": "OFL-1.1.txt",
+      "copyright": "Copyright (c) 2024-2026, Takushun Wu (https://github.com/takushun-wu/), with Reserved Font Name 'WenJin Mincho', '文津宋体', '文津宋體', '文津明朝', '문진(文津) 명조'.",
+      "reservedNames": [
+        "WenJin Mincho",
+        "文津宋体",
+        "文津宋體",
+        "文津明朝",
+        "문진(文津) 명조"
+      ],
+      "style": "serif",
+      "design": "wenjin-mincho",
+      "grain": "piece"
+    },
+    {
+      "id": "wenjin-mincho-p3@2.101",
+      "name": "WenJin Mincho Plane 3",
+      "version": "2.101",
+      "nameVersion": "Version 2.101;addfeatures 5.0.1",
+      "file": "WenJinMinchoP3-Regular-2.101.ttf",
+      "url": "https://github.com/takushun-wu/WenJinMincho/raw/v2.101/ttf/WenJinMinchoP3-Regular.ttf",
+      "sha256": "847078e7481fc6d986f64db9296f76008e44f13c4fce65fafa262bda3ec968ee",
+      "upem": 1000,
+      "licence": "OFL-1.1",
+      "licenceEvidence": "the font's name table, record 13 (licence description)",
+      "licenceFile": "OFL-1.1.txt",
+      "copyright": "Copyright (c) 2024-2026, Takushun Wu (https://github.com/takushun-wu/), with Reserved Font Name 'WenJin Mincho', '文津宋体', '文津宋體', '文津明朝', '문진(文津) 명조'.",
+      "reservedNames": [
+        "WenJin Mincho",
+        "文津宋体",
+        "文津宋體",
+        "文津明朝",
+        "문진(文津) 명조"
+      ],
+      "style": "serif",
+      "design": "wenjin-mincho",
+      "grain": "piece"
+    },
+    {
+      "id": "nom-na-tong@5.20",
+      "name": "Nom Na Tong",
+      "version": "5.20",
+      "nameVersion": "Version 5.200;hotconv 1.1.0;makeotfexe 2.6.0",
+      "file": "NomNaTong-Regular-5.20.ttf",
+      "url": "https://github.com/nomfoundation/font/releases/download/v5.20/NomNaTong-Regular.ttf",
+      "sha256": "67a1a68a85566275bbbf72b3501714bbe24628e74f1762ea812a5bd3a8d606e1",
+      "upem": 1000,
+      "licence": "MIT",
+      "licenceEvidence": "the font's name table, record 13 (licence description)",
+      "licenceFile": "MIT.txt",
+      "copyright": "© 2011–2026 The Vietnamese Nom Preservation Foundation — Nom Na Group. All rights reserved.",
+      "style": "serif",
+      "design": "nom-na-tong",
+      "grain": "piece"
+    },
+    {
+      "id": "zhuque-fangsong@0.212",
+      "name": "Zhuque Fangsong",
+      "version": "0.212",
+      "nameVersion": "Version 0.212",
+      "file": "ZhuqueFangsong-v0.212-Regular.ttf",
+      "url": "https://github.com/TrionesType/zhuque/releases/download/v0.212/ZhuqueFangsong-v0.212.zip",
+      "sha256": "558c62730844fe54ba220146ed62f859d4e2880188d92d985f8921c6e3743bc4",
+      "archive": {
+        "sha256": "bb8b661a7643d2296a72d9d10530a00949419c4e527fb61783f73c2ba1a8c062",
+        "member": "ZhuqueFangsong-Regular.ttf"
+      },
+      "upem": 1000,
+      "licence": "OFL-1.1",
+      "licenceEvidence": "the font's name table, record 13 (licence description)",
+      "licenceFile": "OFL-1.1.txt",
+      "copyright": "Copyright 2023 JadeFoci",
+      "style": "fangsong",
+      "design": "zhuque-fangsong",
+      "grain": "piece"
+    },
+    {
+      "id": "tw-kai@11510.1",
+      "name": "TW-Kai",
+      "version": "11510.1",
+      "nameVersion": "Version 11510.1",
+      "file": "TW-Kai-11510.1.ttf",
+      "url": "https://www.cns11643.gov.tw/opendata/Fonts_Kai.zip",
+      "sha256": "9b502e5197d52a946552bef100b9a3d601befcf896fb2b64f28f862314bea337",
+      "archive": {
+        "sha256": "c602f1518f496252184ffd38f3cc8dc0a2d50fef4815e9340edda71dd501920f",
+        "member": "TW-Kai.ttf"
+      },
+      "upem": 1024,
+      "licence": "OFL-1.1",
+      "licenceEvidence": "the font's name table, record 0 (copyright, dual-licensed under OGL-1.0 or SIL OFL 1.1)",
+      "licenceFile": "OFL-1.1.txt",
+      "copyright": "(c)2026 Ministry of Digital Affairs.",
+      "style": "kaisho",
+      "design": "tw-kai",
+      "grain": "piece"
+    },
+    {
+      "id": "tw-kai-ext-b@11510.2",
+      "name": "TW-Kai-Ext-B",
+      "version": "11510.2",
+      "nameVersion": "Version 11510.2",
+      "file": "TW-Kai-Ext-B-11510.2.ttf",
+      "url": "https://www.cns11643.gov.tw/opendata/Fonts_Kai.zip",
+      "sha256": "c6782c10a9a19426e3f4c51f1b2d3079a74a91a2d604a44bffc5819014ac1735",
+      "archive": {
+        "sha256": "c602f1518f496252184ffd38f3cc8dc0a2d50fef4815e9340edda71dd501920f",
+        "member": "TW-Kai-Ext-B.ttf"
+      },
+      "upem": 1024,
+      "licence": "OFL-1.1",
+      "licenceEvidence": "the font's name table, record 0 (copyright, dual-licensed under OGL-1.0 or SIL OFL 1.1)",
+      "licenceFile": "OFL-1.1.txt",
+      "copyright": "(c)2026 Ministry of Digital Affairs.",
+      "style": "kaisho",
+      "design": "tw-kai",
+      "grain": "piece"
+    },
+    {
+      "id": "tw-kai-ext-g@11510.1",
+      "name": "TW-Kai-Ext-G",
+      "version": "11510.1",
+      "nameVersion": "Version 11510.1",
+      "file": "TW-Kai-Ext-G-11510.1.ttf",
+      "url": "https://www.cns11643.gov.tw/opendata/Fonts_Kai.zip",
+      "sha256": "9464ed6341d40fe8c5dfa0ec07224359915c5f6d0b64a14456734cacebe19414",
+      "archive": {
+        "sha256": "c602f1518f496252184ffd38f3cc8dc0a2d50fef4815e9340edda71dd501920f",
+        "member": "TW-Kai-Ext-G.ttf"
+      },
+      "upem": 1024,
+      "licence": "OFL-1.1",
+      "licenceEvidence": "the font's name table, record 0 (copyright, dual-licensed under OGL-1.0 or SIL OFL 1.1)",
+      "licenceFile": "OFL-1.1.txt",
+      "copyright": "(c)2026 Ministry of Digital Affairs.",
+      "style": "kaisho",
+      "design": "tw-kai",
+      "grain": "piece"
+    },
+    {
+      "id": "kureedo-full@0.5.0",
+      "name": "Kureedo Full",
+      "version": "0.5.0",
+      "nameVersion": "Version 0.500",
+      "file": "KureedoFull-Regular-0.5.0.ttf",
+      "url": "https://github.com/mkpoli/kureedo/releases/download/v0.5.0/KureedoFull-Regular.zip",
+      "sha256": "737f04de3b2b222664b5386628b0a15b009c7dd69086a1050dac0e507117c5d6",
+      "archive": {
+        "sha256": "d3c100319c1263abc0b7bbcbeb51be42d1a15ea97c90a00bf15ed71043aaec75",
+        "member": "KureedoFull-Regular.ttf"
+      },
+      "upem": 1000,
+      "licence": "OFL-1.1",
+      "licenceEvidence": "the font's name table, record 13 (licence description)",
+      "licenceFile": "OFL-1.1.txt",
+      "copyright": "Copyright 2020 The Klee Project Authors (https://github.com/fontworks-fonts/Klee); historical glyphs Copyright 2026 mkpoli (https://mkpo.li, https://github.com/mkpoli/kureedo); Copyright 2021-2026 LXGW (https://github.com/lxgw/LxgwWenKai), with Reserved Font Name '霞鹜', '霞鶩', '落霞孤鹜', '落霞孤鶩' and 'LXGW'.",
+      "reservedNames": [
+        "霞鹜",
+        "霞鶩",
+        "落霞孤鹜",
+        "落霞孤鶩",
+        "LXGW"
+      ],
+      "style": "kaisho",
+      "design": "kureedo",
+      "grain": "piece"
     }
   ],
   "designs": [
@@ -206,6 +407,96 @@
         {
           "font": "babelstone-han-pua@1.472",
           "evidence": "Pinned. BabelStone Han merges Arphic's AR PL Mingti2L Big5 and AR PL SungtiL GB; the PUA face holds what was moved out of it (Andrew West, BabelStone Han, <https://www.babelstone.co.uk/Fonts/Han.html>, read 2026-11-16); its copyright line names Arphic and Andrew West."
+        }
+      ]
+    },
+    {
+      "id": "wenjin-mincho",
+      "name": "WenJin Mincho",
+      "style": "serif",
+      "chain": [
+        "wenjin-mincho-p0@2.101",
+        "wenjin-mincho-p2@2.101",
+        "wenjin-mincho-p3@2.101"
+      ],
+      "members": [
+        {
+          "font": "wenjin-mincho-p0@2.101",
+          "evidence": "Pinned. Plane 0 face of WenJin Mincho v2.101, derived from Source Han Serif and modified KAGE outlines across Planes 0, 2 and 3 (Takushun Wu, <https://github.com/takushun-wu/WenJinMincho>, release v2.101)."
+        },
+        {
+          "font": "wenjin-mincho-p2@2.101",
+          "evidence": "Pinned with Plane 0 from WenJin Mincho v2.101 (<https://github.com/takushun-wu/WenJinMincho>, release v2.101)."
+        },
+        {
+          "font": "wenjin-mincho-p3@2.101",
+          "evidence": "Pinned with Plane 0 from WenJin Mincho v2.101 (<https://github.com/takushun-wu/WenJinMincho>, release v2.101)."
+        }
+      ]
+    },
+    {
+      "id": "nom-na-tong",
+      "name": "Nom Na Tong",
+      "style": "serif",
+      "chain": [
+        "nom-na-tong@5.20"
+      ],
+      "members": [
+        {
+          "font": "nom-na-tong@5.20",
+          "evidence": "Pinned. Woodblock-style Song reference font for Han-Nom encoding by the Vietnamese Nom Preservation Foundation (<https://github.com/nomfoundation/font>, release v5.20)."
+        }
+      ]
+    },
+    {
+      "id": "zhuque-fangsong",
+      "name": "Zhuque Fangsong",
+      "style": "fangsong",
+      "chain": [
+        "zhuque-fangsong@0.212"
+      ],
+      "members": [
+        {
+          "font": "zhuque-fangsong@0.212",
+          "evidence": "Pinned. Technical preview recut from 1932 Southern Song Fangsong type (TrionesType, <https://github.com/TrionesType/zhuque>, release v0.212)."
+        }
+      ]
+    },
+    {
+      "id": "tw-kai",
+      "name": "TW-Kai",
+      "style": "kaisho",
+      "chain": [
+        "tw-kai@11510.1",
+        "tw-kai-ext-b@11510.2",
+        "tw-kai-ext-g@11510.1"
+      ],
+      "members": [
+        {
+          "font": "tw-kai@11510.1",
+          "evidence": "Pinned. CNS 11643 standard regular script (Kai) BMP face published by the Ministry of Digital Affairs, Taiwan (<https://www.cns11643.gov.tw/opendata/Fonts_Kai.zip>, version 11510.1)."
+        },
+        {
+          "font": "tw-kai-ext-b@11510.2",
+          "evidence": "Pinned with TW-Kai from the same CNS 11643 Fonts_Kai archive (Extension B face, version 11510.2)."
+        },
+        {
+          "font": "tw-kai-ext-g@11510.1",
+          "evidence": "Pinned with TW-Kai from the same CNS 11643 Fonts_Kai archive (Extension G face, version 11510.1)."
+        }
+      ]
+    },
+    {
+      "id": "kureedo",
+      "name": "Kureedo",
+      "style": "kaisho",
+      "chain": [
+        "kureedo-full@0.5.0"
+      ],
+      "members": [
+        {
+          "font": "kureedo-full@0.5.0",
+          "evidence": "Pinned. Pen-writing kaisho face combining Klee One, historical kana, and LXGW WenKai Light ideograph coverage (<https://github.com/mkpoli/kureedo>, release v0.5.0)."
         }
       ]
     }
