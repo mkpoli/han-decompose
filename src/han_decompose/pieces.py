@@ -30,14 +30,38 @@ def pieces_of(path: G.Path) -> list[G.Path]:
     """
     contours = [contour for contour in path.contours if abs(contour.area) >= G.EPS_AREA]
     shapes = [G.filled(contour) for contour in contours]
-    depth = [
-        sum(1 for j, other in enumerate(shapes) if j != i and G.inside(shape, other)) for i, shape in enumerate(shapes)
-    ]
+    n = len(shapes)
+    bounds = [shape.bounds for shape in shapes]
+    areas = [abs(shape.area) for shape in shapes]
+    # Compute containment once using cached bounds/areas to reject non-overlapping pairs cheaply.
+    inside_of: list[list[int]] = [[] for _ in range(n)]
+    depth = [0] * n
+    for i in range(n):
+        sb = bounds[i]
+        sa = areas[i]
+        if sb is None:
+            continue
+        min_area = 0.98 * sa - 1e-6
+        for j in range(n):
+            if j == i:
+                continue
+            lb = bounds[j]
+            if lb is None or areas[j] < min_area:
+                continue
+            ow = min(sb[2], lb[2]) - max(sb[0], lb[0])
+            if ow <= 0.0:
+                continue
+            oh = min(sb[3], lb[3]) - max(sb[1], lb[1])
+            if oh <= 0.0 or ow * oh < min_area:
+                continue
+            if G.inside(shapes[i], shapes[j]):
+                depth[i] += 1
+                inside_of[j].append(i)
     found = []
     for i, shape in enumerate(shapes):
         if depth[i] % 2:
             continue
-        counters = [other for j, other in enumerate(shapes) if depth[j] == depth[i] + 1 and G.inside(other, shape)]
+        counters = [shapes[j] for j in inside_of[i] if depth[j] == depth[i] + 1]
         piece = shape
         if counters:
             piece = pathops.op(shape, G.union_of(counters), pathops.PathOp.DIFFERENCE)

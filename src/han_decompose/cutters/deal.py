@@ -245,6 +245,7 @@ class Cutter:
         units: Sequence[G.Path] | None = None,
         unit_members: Sequence[Sequence[int]] | None = None,
         synthetic_units: frozenset[int] = frozenset(),
+        edges_cache: dict[int, G.Array] | None = None,
     ):
         if not drawings or drawings[0].id != glyph.font:
             raise ValueError(f"The fonts a component is looked for in start with the glyph's own, {glyph.font}.")
@@ -256,19 +257,30 @@ class Cutter:
         )
         self._synthetic_units = synthetic_units
         self._custom_edges: dict[int, G.Array] = {}
+        self._shared_edges = edges_cache
         if units is not None:
             self._unit_edges: Callable[[int], G.Array] = self._cached_custom_edges
         else:
             self._unit_edges = glyph.contour_edges if grain == "contour" else glyph.edges
         self._prints: dict[tuple[int, ...], G.Array] = {}
         self._boxes: dict[tuple[int, ...], G.Box] = {}
+        self._piece_bounds: list[G.Box] = [p.bounds for p in self.pieces]
         #: The weakest agreement at each node dealt, and the margin it was won by.
         self.marks: list[float] = []
         self.margins: list[float] = []
 
     def _cached_custom_edges(self, index: int) -> G.Array:
         if index not in self._custom_edges:
-            self._custom_edges[index] = G.edges_of(self.pieces[index])
+            piece = self.pieces[index]
+            if self._shared_edges is not None:
+                pid = id(piece)
+                cached = self._shared_edges.get(pid)
+                if cached is None:
+                    cached = G.edges_of(piece)
+                    self._shared_edges[pid] = cached
+                self._custom_edges[index] = cached
+            else:
+                self._custom_edges[index] = G.edges_of(piece)
         return self._custom_edges[index]
 
     def has_synthetic(self, group: Sequence[int]) -> bool:
@@ -285,16 +297,23 @@ class Cutter:
         key = tuple(sorted(group))
         if key not in self._prints:
             edges = np.concatenate([self._unit_edges(index) for index in key])
-            self._prints[key] = fingerprint(
-                edges, G.box_of([self.pieces[index] for index in key]), winding=self.grain == "contour"
-            )
+            self._prints[key] = fingerprint(edges, self.extent(key), winding=self.grain == "contour")
         return self._prints[key]
 
     def extent(self, group: Sequence[int]) -> G.Box:
         """The box of a group's ink once its units are merged."""
         key = tuple(sorted(group))
         if key not in self._boxes:
-            box: G.Box = G.union_of([self.pieces[index] for index in key]).bounds
+            if len(key) == 1:
+                box = self._piece_bounds[key[0]]
+            else:
+                bs = [self._piece_bounds[index] for index in key]
+                box = (
+                    min(b[0] for b in bs),
+                    min(b[1] for b in bs),
+                    max(b[2] for b in bs),
+                    max(b[3] for b in bs),
+                )
             self._boxes[key] = box
         return self._boxes[key]
 
@@ -868,8 +887,12 @@ def _read_subpiece(
     ]
     seen_states: set[tuple[tuple[int, int, int, int], ...]] = {_state_signature(glyph.pieces)}
     splits_cache: dict[tuple[int, int], list[subpiece.SubPieceSplit]] = {}
+    edges_cache: dict[int, G.Array] = {id(piece): glyph.edges(i) for i, piece in enumerate(glyph.pieces)}
 
     def _splits_of(piece: G.Path, limit: int) -> list[subpiece.SubPieceSplit]:
+        full_key = (id(piece), max_splits)
+        if full_key in splits_cache and limit <= max_splits:
+            return splits_cache[full_key][:limit]
         key = (id(piece), limit)
         if key not in splits_cache:
             splits_cache[key] = subpiece.subpiece_candidates(piece, max_splits=limit)
@@ -924,6 +947,7 @@ def _read_subpiece(
                         units=units,
                         unit_members=unit_members,
                         synthetic_units=state[2],
+                        edges_cache=edges_cache,
                     )
                     try:
                         rows = _read_with_cutter(
