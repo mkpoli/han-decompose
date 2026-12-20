@@ -54,6 +54,91 @@ from them by `han-decompose citations`.
 - Copyright: (c) Copyright 1994-1999, Arphic Technology Co., Ltd.; (c) Copyright 2009-2025, Andrew West.
 - Design: `babelstone-han`, grain piece; chain `babelstone-han` (1 of 1).
 
+### `wenjin-mincho-p0@2.101`
+
+- Font: WenJin Mincho Plane 0 2.101, name-table version `Version 2.101;addfeatures 5.0.1`, 1000 units per em.
+- File: <https://github.com/takushun-wu/WenJinMincho/raw/v2.101/ttf/WenJinMinchoP0-Regular.ttf>
+- SHA-256: `dcfba47ed994c4326bc9e36f2a1d9b6ebf9272a19841b7b50a5a489f259351b9`
+- Licence: OFL-1.1, stated in the font's name table, record 13 (licence description).
+- Copyright: Copyright (c) 2024-2026, Takushun Wu (https://github.com/takushun-wu/), with Reserved Font Name 'WenJin Mincho', '文津宋体', '文津宋體', '文津明朝', '문진(文津) 명조'.
+- Reserved Font Names: WenJin Mincho, 文津宋体, 文津宋體, 文津明朝, 문진(文津) 명조
+- Design: `wenjin-mincho`, grain piece; chain `wenjin-mincho` (1 of 3).
+
+### `wenjin-mincho-p2@2.101`
+
+- Font: WenJin Mincho Plane 2 2.101, name-table version `Version 2.101;addfeatures 5.0.1`, 1000 units per em.
+- File: <https://github.com/takushun-wu/WenJinMincho/raw/v2.101/ttf/WenJinMinchoP2-Regular.ttf>
+- SHA-256: `f15903a01ebf4c2cad9406721484284916458f1cf7ccdaa9845c941890cd7772`
+- Licence: OFL-1.1, stated in the font's name table, record 13 (licence description).
+- Copyright: Copyright (c) 2024-2026, Takushun Wu (https://github.com/takushun-wu/), with Reserved Font Name 'WenJin Mincho', '文津宋体', '文津宋體', '文津明朝', '문진(文津) 명조'.
+- Reserved Font Names: WenJin Mincho, 文津宋体, 文津宋體, 文津明朝, 문진(文津) 명조
+- Design: `wenjin-mincho`, grain piece; chain `wenjin-mincho` (2 of 3).
+
+### `wenjin-mincho-p3@2.101`
+
+- Font: WenJin Mincho Plane 3 2.101, name-table version `Version 2.101;addfeatures 5.0.1`, 1000 units per em.
+- File: <https://github.com/takushun-wu/WenJinMincho/raw/v2.101/ttf/WenJinMinchoP3-Regular.ttf>
+- SHA-256: `847078e7481fc6d986f64db9296f76008e44f13c4fce65fafa262bda3ec968ee`
+- Licence: OFL-1.1, stated in the font's name table, record 13 (licence description).
+- Copyright: Copyright (c) 2024-2026, Takushun Wu (https://github.com/takushun-wu/), with Reserved Font Name 'WenJin Mincho', '文津宋体', '文津宋體', '文津明朝', '문진(文津) 명조'.
+- Reserved Font Names: WenJin Mincho, 文津宋体, 文津宋體, 文津明朝, 문진(文津) 명조
+- Design: `wenjin-mincho`, grain piece; chain `wenjin-mincho` (3 of 3).
+
+### `nom-na-tong@5.20`
+
+- Font: Nom Na Tong 5.20, name-table version `Version 5.200;hotconv 1.1.0;makeotfexe 2.6.0`, 1000 units per em.
+- File: <https://github.com/nomfoundation/font/releases/download/v5.20/NomNaTong-Regular.ttf>
+- SHA-256: `67a1a68a85566275bbbf72b3501714bbe24628e74f1762ea812a5bd3a8d606e1`
+- Licence: MIT, stated in the font's name table, record 13 (licence description).
+- Copyright: © 2011–2026 The Vietnamese Nom Preservation Foundation — Nom Na Group. All rights reserved.
+- Design: `nom-na-tong`, grain piece; chain `nom-na-tong` (1 of 1).
+
+### `zhuque-fangsong@0.212`
+
+- Font: Zhuque Fangsong 0.212, name-table version `Version 0.212`, 1000 units per em.
+- File: <https://github.com/TrionesType/zhuque/releases/download/v0.212/ZhuqueFangsong-v0.212.zip>, member `ZhuqueFangsong-Regular.ttf` of the archive
+- SHA-256: `558c62730844fe54ba220146ed62f859d4e2880188d92d985f8921c6e3743bc4`; archive `bb8b661a7643d2296a72d9d10530a00949419c4e527fb61783f73c2ba1a8c062`
+- Licence: OFL-1.1, stated in the font's name table, record 13 (licence description).
+- Copyright: Copyright 2023 JadeFoci
+- Design: `zhuque-fangsong`, grain piece; chain `zhuque-fangsong` (1 of 1).
+
+### `tw-kai@11510.1`
+
+- Font: TW-Kai 11510.1, name-table version `Version 11510.1`, 1024 units per em.
+- File: <https://www.cns11643.gov.tw/opendata/Fonts_Kai.zip>, member `TW-Kai.ttf` of the archive
+- SHA-256: `9b502e5197d52a946552bef100b9a3d601befcf896fb2b64f28f862314bea337`; archive `c602f1518f496252184ffd38f3cc8dc0a2d50fef4815e9340edda71dd501920f`
+- Licence: OFL-1.1, stated in the font's name table, record 0 (copyright, dual-licensed under OGL-1.0 or SIL OFL 1.1).
+- Copyright: (c)2026 Ministry of Digital Affairs.
+- Design: `tw-kai`, grain piece; chain `tw-kai` (1 of 3).
+
+### `tw-kai-ext-b@11510.2`
+
+- Font: TW-Kai-Ext-B 11510.2, name-table version `Version 11510.2`, 1024 units per em.
+- File: <https://www.cns11643.gov.tw/opendata/Fonts_Kai.zip>, member `TW-Kai-Ext-B.ttf` of the archive
+- SHA-256: `c6782c10a9a19426e3f4c51f1b2d3079a74a91a2d604a44bffc5819014ac1735`; archive `c602f1518f496252184ffd38f3cc8dc0a2d50fef4815e9340edda71dd501920f`
+- Licence: OFL-1.1, stated in the font's name table, record 0 (copyright, dual-licensed under OGL-1.0 or SIL OFL 1.1).
+- Copyright: (c)2026 Ministry of Digital Affairs.
+- Design: `tw-kai`, grain piece; chain `tw-kai` (2 of 3).
+
+### `tw-kai-ext-g@11510.1`
+
+- Font: TW-Kai-Ext-G 11510.1, name-table version `Version 11510.1`, 1024 units per em.
+- File: <https://www.cns11643.gov.tw/opendata/Fonts_Kai.zip>, member `TW-Kai-Ext-G.ttf` of the archive
+- SHA-256: `9464ed6341d40fe8c5dfa0ec07224359915c5f6d0b64a14456734cacebe19414`; archive `c602f1518f496252184ffd38f3cc8dc0a2d50fef4815e9340edda71dd501920f`
+- Licence: OFL-1.1, stated in the font's name table, record 0 (copyright, dual-licensed under OGL-1.0 or SIL OFL 1.1).
+- Copyright: (c)2026 Ministry of Digital Affairs.
+- Design: `tw-kai`, grain piece; chain `tw-kai` (3 of 3).
+
+### `kureedo-full@0.5.0`
+
+- Font: Kureedo Full 0.5.0, name-table version `Version 0.500`, 1000 units per em.
+- File: <https://github.com/mkpoli/kureedo/releases/download/v0.5.0/KureedoFull-Regular.zip>, member `KureedoFull-Regular.ttf` of the archive
+- SHA-256: `737f04de3b2b222664b5386628b0a15b009c7dd69086a1050dac0e507117c5d6`; archive `d3c100319c1263abc0b7bbcbeb51be42d1a15ea97c90a00bf15ed71043aaec75`
+- Licence: OFL-1.1, stated in the font's name table, record 13 (licence description).
+- Copyright: Copyright 2020 The Klee Project Authors (https://github.com/fontworks-fonts/Klee); historical glyphs Copyright 2026 mkpoli (https://mkpo.li, https://github.com/mkpoli/kureedo); Copyright 2021-2026 LXGW (https://github.com/lxgw/LxgwWenKai), with Reserved Font Name '霞鹜', '霞鶩', '落霞孤鹜', '落霞孤鶩' and 'LXGW'.
+- Reserved Font Names: 霞鹜, 霞鶩, 落霞孤鹜, 落霞孤鶩, LXGW
+- Design: `kureedo`, grain piece; chain `kureedo` (1 of 1).
+
 ## Sources
 
 ### `ids-corpus`

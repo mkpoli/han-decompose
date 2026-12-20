@@ -24,7 +24,8 @@ the place its terms are stated.
 
 | Terms | Applies to | Asks |
 |---|---|---|
-| SIL Open Font License 1.1 (`OFL-1.1`) | Noto Sans CJK JP, Noto Serif CJK JP, Plangothic P1 and P2 | The copyright notice and the licence travel with every copy. Derived font data stays under the OFL and under no other licence. It is not sold by itself. A modified version does not use a Reserved Font Name: Noto Sans CJK JP reserves "Source". The authors' names do not promote a modified version. |
+| SIL Open Font License 1.1 (`OFL-1.1`) | Noto Sans CJK JP, Noto Serif CJK JP, Plangothic P1 and P2, WenJin Mincho (P0/P2/P3), Zhuque Fangsong, TW-Kai (BMP/Ext-B/Ext-G), Kureedo Full | The copyright notice and the licence travel with every copy. Derived font data stays under the OFL and under no other licence. It is not sold by itself. A modified version does not use a Reserved Font Name (Noto Sans CJK JP reserves "Source", WenJin Mincho reserves "WenJin Mincho" and CJK equivalents, Kureedo Full inherits LXGW's reserved names). The authors' names do not promote a modified version. |
+| MIT License (`MIT`) | Nom Na Tong | The copyright notice and permission notice travel with every copy or substantial portion of the font data. |
 | Arphic Public License (`Arphic-1999`) | BabelStone Han PUA | The licence file travels unaltered with every copy (section 1). A modified file carries a prominent notice of how and when it was changed, and modifications are made freely available as a whole under the same licence (section 2). |
 | GlyphWiki's data and article licence (`LicenseRef-GlyphWiki`) | Glyphs drawn from GlyphWiki's dump | Nothing: anyone may use, reproduce and redistribute the glyphs, modified or not, commercially or not, and naming the author is not required. GlyphWiki is credited all the same, with its address <https://glyphwiki.org/>. |
 
