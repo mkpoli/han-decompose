@@ -149,5 +149,10 @@
   "action.copyFailed": "Copy failed",
   "component.loadLibrary": "Load {chain} library",
   "component.noLibraryForChain": "No library cuts in {chain}",
+  "tree.expand": "Expand sub-components",
+  "tree.collapse": "Collapse sub-components",
+  "tree.expandAll": "Expand all",
+  "tree.collapseAll": "Collapse all",
+  "tree.subcomponents": "{count} sub-components",
   "basis.none": "None"
 }

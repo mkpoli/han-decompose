@@ -149,5 +149,10 @@
   "action.copyFailed": "コピー失敗",
   "component.loadLibrary": "{chain}ライブラリを読み込む",
   "component.noLibraryForChain": "{chain}にライブラリ分割はありません",
+  "tree.expand": "下位部品を展開",
+  "tree.collapse": "下位部品を折りたたむ",
+  "tree.expandAll": "すべて展開",
+  "tree.collapseAll": "すべて折りたたむ",
+  "tree.subcomponents": "下位部品{count}件",
   "basis.none": "なし"
 }
