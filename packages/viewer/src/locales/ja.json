@@ -1,6 +1,7 @@
 {
   "app.title": "Han Decompose",
   "nav.label": "ページ",
+  "nav.library": "ライブラリ",
   "nav.search": "検索",
   "nav.skipped": "スキップ",
   "nav.review": "レビュー",
@@ -132,6 +133,21 @@
   "help.review.keys": "操作キー：R（正解）、W（不正解）、J（次へ）、K（前へ）。判定の保存は開発サーバーでのみ行われます。",
   "status.reviewed": "Reviewed",
   "filter.status": "Status",
-  "filter.basis": "Basis",
-  "basis.none": "None"
+  "filter.basis": "根拠",
+  "filter.kind": "種別",
+  "filter.ref": "識別子",
+  "compKind.u": "文字",
+  "compKind.bs": "BabelStone",
+  "compKind.chise": "CHISE",
+  "compKind.ids": "IDS",
+  "compKind.other": "その他",
+  "library.filterPlaceholder": "部品を絞り込む…",
+  "action.copySvg": "SVGをコピー",
+  "action.copyCutSvg": "分割SVGをコピー",
+  "action.downloadSvg": "SVGを保存",
+  "action.copied": "コピーしました",
+  "action.copyFailed": "コピー失敗",
+  "component.loadLibrary": "{chain}ライブラリを読み込む",
+  "component.noLibraryForChain": "{chain}にライブラリ分割はありません",
+  "basis.none": "なし"
 }

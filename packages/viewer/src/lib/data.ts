@@ -30,13 +30,18 @@ const decoder = new TextDecoder();
 
 let listing: Promise<Set<string>> | null = null;
 
+function setListing(manifest: Manifest): Set<string> {
+  const paths = new Set<string>([...manifest.files.map((f) => f.path), "fonts.json", "sources.json"]);
+  listing = Promise.resolve(paths);
+  return paths;
+}
+
 /** The paths the manifest lists: a file it does not list is not asked for. */
 function listed(): Promise<Set<string>> {
   listing ??= (async () => {
-    const response = await fetch(dataUrl("manifest.json"));
-    if (!response.ok) throw new Error("no manifest");
-    const manifest = (await response.json()) as Manifest;
-    return new Set<string>([...manifest.files.map((f) => f.path), "fonts.json", "sources.json"]);
+    const raw = await directJson<RawManifest>("manifest.json");
+    if (!raw) throw new Error("no manifest");
+    return setListing(normalizeManifest(raw).manifest);
   })().catch((error: unknown) => {
     listing = null;
     throw error;
@@ -45,7 +50,7 @@ function listed(): Promise<Set<string>> {
 }
 
 /** Whether a file is in the release; a missing release says no. */
-async function has(path: string): Promise<boolean> {
+export async function hasFile(path: string): Promise<boolean> {
   if (path === "manifest.json") return true;
   try {
     return (await listed()).has(path);
@@ -54,10 +59,8 @@ async function has(path: string): Promise<boolean> {
   }
 }
 
-/** The response for a file of the release, or null where it is not there. A host that answers a miss with the app is a miss. */
-async function open(path: string): Promise<Response | null> {
+async function fetchRelease(path: string): Promise<Response | null> {
   try {
-    if (!(await has(path))) return null;
     const response = await fetch(dataUrl(path));
     if (!response.ok || (response.headers.get("content-type") ?? "").includes("text/html")) return null;
     return response;
@@ -66,14 +69,20 @@ async function open(path: string): Promise<Response | null> {
   }
 }
 
+/** The response for a file of the release, or null where it is not there. A host that answers a miss with the app is a miss. */
+async function open(path: string): Promise<Response | null> {
+  if (!(await hasFile(path))) return null;
+  return fetchRelease(path);
+}
+
 /** Parsed files, the most recently used 64 of them. Bytes are not kept; a failure is not kept either. */
 const parsed = new Lru<string, Promise<unknown>>(64);
 
-function cached<T>(path: string, read: (data: Uint8Array) => T): Promise<T | null> {
+function cached<T>(path: string, read: (data: Uint8Array) => T, direct = false): Promise<T | null> {
   let held = parsed.get(path) as Promise<T | null> | undefined;
   if (!held) {
     held = (async () => {
-      const response = await open(path);
+      const response = direct ? await fetchRelease(path) : await open(path);
       if (!response) return null;
       return read(await gunzipIfNeeded(new Uint8Array(await response.arrayBuffer())));
     })().then(
@@ -91,6 +100,7 @@ function cached<T>(path: string, read: (data: Uint8Array) => T): Promise<T | nul
   return held;
 }
 
+const directJson = <T>(path: string): Promise<T | null> => cached(path, (data) => JSON.parse(decoder.decode(data)) as T, true);
 const json = <T>(path: string): Promise<T | null> => cached(path, (data) => JSON.parse(decoder.decode(data)) as T);
 const table = (path: string): Promise<Table | null> => cached(path, (data) => parseTable(decoder.decode(data)));
 
@@ -105,14 +115,16 @@ let releasePromise: Promise<Release> | null = null;
 /** The release's manifest, fonts and sources; rejects where there is no release at `/data/`. */
 export function release(): Promise<Release> {
   releasePromise ??= (async () => {
-    const [rawManifest, rawFonts] = await Promise.all([
-      json<RawManifest>("manifest.json"),
-      json<RawFontsFile>("fonts.json"),
+    const [rawManifest, rawFonts, rawSources] = await Promise.all([
+      directJson<RawManifest>("manifest.json"),
+      directJson<RawFontsFile>("fonts.json"),
+      directJson<SourcesFile>("sources.json"),
     ]);
     if (!rawManifest || !rawFonts) throw new Error("no release");
     const { manifest, format2 } = normalizeManifest(rawManifest);
+    setListing(manifest);
     const fonts = normalizeFonts(rawFonts);
-    const sources = format2 ? ((await json<SourcesFile>("sources.json")) ?? defaultSourcesV2()) : await json<SourcesFile>("sources.json");
+    const sources = format2 ? (rawSources ?? defaultSourcesV2()) : rawSources;
     if (!sources) throw new Error("no release");
     return { manifest, fonts, sources };
   })().catch((error: unknown) => {
@@ -175,8 +187,12 @@ export interface Drawn {
 
 /** The glyph a character is drawn from: the first font of the release, chains first, that has an outline for it. */
 export async function drawn(rel: Release, selector: string): Promise<Drawn | null> {
+  const block = blockOf(selector);
+  if (!block) return null;
   const order = [...new Set([...Object.values(rel.fonts.chains).flat(), ...rel.fonts.fonts.map((f) => f.id)])];
-  for (const font of order) {
+  const paths = await listed().catch(() => new Set<string>());
+  const candidates = order.filter((font) => paths.has(outlinePath(font, block)));
+  for (const font of candidates) {
     const g = await glyph(font, selector);
     if (g) return { font, selector, glyph: g };
   }
@@ -197,12 +213,12 @@ export async function resolveCut(id: string): Promise<ResolvedCut | null> {
   if (!parts) return null;
   const block = blockOf(parts.selector);
   if (!block) return null;
-  const shard = await cutsShard(parts.font, parts.source, block);
+  const [shard, g] = await Promise.all([cutsShard(parts.font, parts.source, block), glyph(parts.font, parts.selector)]);
   const glyphId = `${parts.font}/${parts.selector}`;
   const reading = shard?.readings.find((r) => r.glyph === glyphId && r.description === parts.description && r.cuts.some((c) => c.id === id));
   const cut = reading?.cuts.find((c) => c.id === id);
   if (!reading || !cut) return null;
-  return { cut, reading, glyph: await glyph(parts.font, parts.selector), font: parts.font, selector: parts.selector };
+  return { cut, reading, glyph: g, font: parts.font, selector: parts.selector };
 }
 
 /** Counts of a font under a source, with the missing ones as zero. */

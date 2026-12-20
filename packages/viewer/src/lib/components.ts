@@ -1,6 +1,7 @@
 /** What a release says about components: relations, which components have forms, and reference glyphs. */
-import { chainFonts, componentsTable, drawn, forms, glyph, library, type Drawn, type Release } from "./data.ts";
-import { refSelector } from "./ids.ts";
+import type { FormEntry } from "./format1";
+import { chainFonts, componentsTable, drawn, forms, glyph, type Drawn, type Release } from "./data.ts";
+import { componentText, refSelector } from "./ids.ts";
 
 export interface Relation {
   component: string;
@@ -37,22 +38,52 @@ export function relationIndex(rel: Release): Promise<Map<string, Relation[]>> {
 
 const known = new Map<Release, Promise<Set<string>>>();
 
-/** The references of the components that have a form or library cuts in any chain. */
+/** The references of the components that have a form in any chain (fast: reads only `forms/*.json.gz`). */
 export function knownComponents(rel: Release): Promise<Set<string>> {
   let held = known.get(rel);
   if (!held) {
     held = (async () => {
+      const files = await Promise.all(chainFonts(rel).map(({ chain }) => forms(chain)));
       const set = new Set<string>();
-      for (const { chain } of chainFonts(rel)) {
-        const [f, l] = await Promise.all([forms(chain), library(chain)]);
+      for (const f of files) {
         for (const ref of Object.keys(f?.forms ?? {})) set.add(ref);
-        for (const ref of Object.keys(l?.library ?? {})) set.add(ref);
       }
       return set;
     })();
     known.set(rel, held);
   }
   return held;
+}
+
+export type ComponentKind = "u" | "bs" | "chise" | "ids" | "other";
+
+export interface ComponentCard {
+  ref: string;
+  text: string;
+  kind: ComponentKind;
+  form: FormEntry;
+  styleCount: number;
+}
+
+export function componentKind(ref: string): ComponentKind {
+  if (ref.startsWith("u:")) return "u";
+  if (ref.startsWith("bs:") || ref.startsWith("bsp:")) return "bs";
+  if (ref.startsWith("chise:")) return "chise";
+  if (ref.startsWith("ids:")) return "ids";
+  return "other";
+}
+
+/** All chosen component forms of a chain, ready for fast browsing in the component library. */
+export async function chainComponents(chain: string): Promise<ComponentCard[]> {
+  const file = await forms(chain);
+  if (!file) return [];
+  return Object.entries(file.forms).map(([ref, form]) => ({
+    ref,
+    text: componentText(ref),
+    kind: componentKind(ref),
+    form,
+    styleCount: Object.keys(file.styles?.[ref] ?? {}).length,
+  }));
 }
 
 /** The glyph that stands for a component: its own outline for a character, the reference font's for a component a source numbers. */
