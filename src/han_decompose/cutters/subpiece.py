@@ -531,10 +531,9 @@ def split_at_chord(
     try:
         diff = pathops.op(piece, slit, pathops.PathOp.DIFFERENCE)
         diff.simplify()
+        parts = [p for p in pieces_of(diff) if abs(p.area) >= min_part_area]
     except pathops.PathOpsError:
         return None
-
-    parts = [p for p in pieces_of(diff) if abs(p.area) >= min_part_area]
     if len(parts) < 2:
         return None
 
