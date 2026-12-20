@@ -1,0 +1,1513 @@
+{
+  "3D071": {
+    "geometry": "037a2acb3ba3d1273122470886aa48473e8191043f2c6c7abf45a08ec8e6b163",
+    "ids": ["⿰𤣩敬", "⿰苟攵"],
+    "path": "1.1",
+    "strokes": [11, 12, 13, 14]
+  },
+  "3D09F": {
+    "geometry": "892331ff9e052dd878a89c74bca3e6fbd55297af70770c0e3212f6c25f6ed57b",
+    "ids": ["⿰𤣩敫", "⿰⿱白方攵"],
+    "path": "1.1",
+    "strokes": [7, 8, 9, 13]
+  },
+  "3D144": {
+    "geometry": "a6ead8be16d7f9aaf2c0eb55e205494483825748506882d244ad845e9043edc3",
+    "ids": ["⿱艹微", "⿰彳𢼸", "⿰𡵂攵"],
+    "path": "1.1.1",
+    "strokes": [3, 4, 5, 6, 7]
+  },
+  "3D145": {
+    "geometry": "a48bab3110d03563eed1ef09a208c9dfea33e34c2f47f6921c26105828725736",
+    "ids": ["⿱艹𣁋", "⿰𡵉攵"],
+    "path": "1.1",
+    "strokes": null,
+    "decision": "uncertain",
+    "note": "The dictionary describes this form of 薇 as abbreviated. The entry leaves the identity of the upper angled stroke open.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280035.jpg",
+      "https://www.shuowen.org/view/265",
+      "https://www.shuowen.org/view/1235",
+      "https://www.shuowen.org/view/5049"
+    ]
+  },
+  "3D17E": {
+    "geometry": "b6fd2b655c28e0ce37a37dbf6b73200f93f8f96eb9f85d2745d2523927cb1226",
+    "ids": ["⿱艹收", "⿰丩攵"],
+    "path": "1.1",
+    "strokes": [0, 1, 6, 7]
+  },
+  "3D1B2": {
+    "geometry": "1a69ddab7dc90786cc38db2f5559b8cc2796b2ed7c9ffb3f7a77c55e4372aaa1",
+    "ids": ["⿳艹{3}𥄎", "⿱目攴"],
+    "path": "2.1",
+    "strokes": [3, 4, 10, 12]
+  },
+  "3D1DD": {
+    "geometry": "49e1057dd632ad316932c82c569462b2f56ee021346b68e4a9403355bfe586f4",
+    "ids": ["⿱艹斂", "⿰僉攵"],
+    "path": "1.1",
+    "strokes": [8, 9, 10, 17, 19]
+  },
+  "3D268": {
+    "geometry": "5b843c92874771907deea56a8f021866a226e054189a5c86c7517f94a94f610c",
+    "ids": ["⿱艹敄", "⿰矛攵"],
+    "path": "1.1",
+    "strokes": [0, 1, 2, 3, 9]
+  },
+  "3D276": {
+    "geometry": "627a0f8e19a5e9072e50df37cec4bdb59d0fea3a816642dfc7b957af0c3c307c",
+    "ids": ["⿱艹敝", "⿰㡀攵"],
+    "path": "1.1",
+    "strokes": [0, 1, 2, 11, 12]
+  },
+  "3D289": {
+    "geometry": "4a4fc232f851be8233ae8277f1abdd2f2a1de432577f64e262ae595edab5ea24",
+    "ids": ["⿱艹致", "⿰至攵"],
+    "path": "1.1",
+    "strokes": null,
+    "decision": "excluded",
+    "note": "The phonetic is 致. The seal entry gives 至 and 夊, with 夊 on the right.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280051.jpg",
+      "https://www.shuowen.org/view/569",
+      "https://www.shuowen.org/view/3350",
+      "https://dict.variants.moe.edu.tw/dictView.jsp?ID=36731"
+    ]
+  },
+  "3D2C1": {
+    "geometry": "5e4747ea74f12ad617a01fa3b41e7e26f4ed297db3caaf6c8eb27b45e437df4a",
+    "ids": ["⿱艹𭣯", "⿰朿攴"],
+    "path": "1.1",
+    "strokes": [1, 2, 3, 12]
+  },
+  "3D36E": {
+    "geometry": "ec202ca340c40a21f0873de789897ad59724cd5dda302ab222e82c621bc03299",
+    "ids": ["⿸𠩺牛", "⿱⿰未攵厂", "⿰未攵"],
+    "path": "0.0.1",
+    "strokes": [0, 1, 9, 10]
+  },
+  "3D36F": {
+    "geometry": "1e1b0c577d6bb11cbc5cbd2465911002a844a0ecef09dfb4d0d42c171e073476",
+    "ids": ["⿱⿰未攴⿸厂毛", "⿰未攴"],
+    "path": "0.1",
+    "strokes": [0, 1, 2, 3, 4, 13]
+  },
+  "3D375": {
+    "geometry": "3f0cbc21a55832537a285f6d83c54a7e631b7a69163b503ac88f8b9dd49e1890",
+    "ids": ["⿰口敫", "⿰⿱白方攵"],
+    "path": "1.1",
+    "strokes": [4, 5, 6, 10, 12]
+  },
+  "3D3F0": {
+    "geometry": "1cdea9d69d3dc23dd4a1e20b7d5b05ac19c6c7b1619919310ca9b935de960de7",
+    "ids": ["⿰口㪅", "⿱丙攴"],
+    "path": "1.1",
+    "strokes": [1, 2, 7, 10, 11]
+  },
+  "3D40A": {
+    "geometry": "a8950750adc777af0434b412394f8718792b91a0594aa3189d42e1d8bc90b1d5",
+    "ids": ["⿰口敖", "⿰𫠤攵"],
+    "path": "1.1",
+    "strokes": [4, 5, 10]
+  },
+  "3D40E": {
+    "geometry": "0f8d40cb91c8ef168e012264b822bddff78eec394702bdba3f118c1afab469ba",
+    "ids": ["⿰口嚴", "⿱吅𠪚", "⿸厂敢", "⿰⿱乛耳攵"],
+    "path": "1.1.1.1",
+    "strokes": null,
+    "decision": "excluded",
+    "note": "The phonetic 嚴 contains 𠪚, whose phonetic is 敢. The seal entry for 敢 (𠭖) gives 𠬪 and 古.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280079.jpg",
+      "https://www.shuowen.org/view/918",
+      "https://www.shuowen.org/view/972",
+      "https://www.shuowen.org/view/5951",
+      "https://www.shuowen.org/view/2514",
+      "https://dict.variants.moe.edu.tw/dictView.jsp?ID=18784"
+    ]
+  },
+  "3D57B": {
+    "geometry": "979fd94c2bf8e56d8652bb4bed2641f88156c57a01e4ba29ba05bd84b4cae268",
+    "ids": ["⿰彳敫", "⿰⿱白方攵"],
+    "path": "1.1",
+    "strokes": [4, 5, 6, 7, 8]
+  },
+  "3D57F": {
+    "geometry": "e637d1f58854608350a28f640c18ea35a26ed6b8f9d261ea6149d849d0d192b6",
+    "ids": ["⿰彳𢼸", "⿰𡵂攵"],
+    "path": "1.1",
+    "strokes": [6, 7, 8, 12]
+  },
+  "3D707": {
+    "geometry": "eb0e16f7de08dac767541aa0d6949dedfaf75dc38d6068871589bc3a30e2d17a",
+    "ids": ["⿱敫言", "⿰⿱白方攵"],
+    "path": "0.1",
+    "strokes": [7, 8, 9, 10, 15]
+  },
+  "3D710": {
+    "geometry": "202d281b1ccfd1e18aa9e82c4e1638935e7a096920c7f9122e4122f9aa719c25",
+    "ids": ["⿱敖言", "⿰𫠤攵"],
+    "path": "0.1",
+    "strokes": null,
+    "decision": "uncertain",
+    "note": "A detached stroke between the upper components makes the boundary uncertain."
+  },
+  "3D78B": {
+    "geometry": "2adbd3b60d4619c9e555999e632f27a9772a78f144263fa4d5dcdfebcbf7fa6c",
+    "ids": ["⿰訁𢿌", "⿱⿱⺈{113}𥄎", "⿱目攴"],
+    "path": "1.1.1",
+    "strokes": [8, 9, 10, 17, 19]
+  },
+  "3D81B": {
+    "geometry": "15c2c580de89544b3722a6aa0a759488ef5dbbe50a6577932d0ab4d3c51d588d",
+    "ids": ["⿱敄革", "⿰矛攵"],
+    "path": "0.1",
+    "strokes": [3, 4, 5, 6, 13]
+  },
+  "3D83A": {
+    "geometry": "91b39f85eb0f40d31e8d4acbe7b2220f7fe9bde33f6821978b55bdf20ed217ae",
+    "ids": ["⿰革𠊳", "⿰亻㪅", "⿱丙攴"],
+    "path": "1.1.1",
+    "strokes": [4, 5, 8, 9, 16]
+  },
+  "3D83B": {
+    "geometry": "15672f697f2bab4cac168adfd4604133ddc35d0d40dba15e598e093c98163de9",
+    "ids": ["⿱𠓛攴"],
+    "path": "1",
+    "strokes": [0, 1, 5, 6, 7]
+  },
+  "3D89A": {
+    "geometry": "455a723dad88e2d3c494f701b52726b3e2aac92639809da1384cbf4d1f9daec2",
+    "ids": ["⿸𠩺又", "⿱⿰未攵厂", "⿰未攵"],
+    "path": "0.0.1",
+    "strokes": [0, 1, 2, 3, 4, 5]
+  },
+  "3D8F1": {
+    "geometry": "b5cf4091829457d7c58709b909699cf977220e2c7abedb5f1cc2664c575e2f99",
+    "ids": ["⿰⿱出力攴"],
+    "path": "1",
+    "strokes": null,
+    "decision": "uncertain",
+    "note": "Ancient form of 殺. The received headword has 殳, but the entry identifies this ancient variant without specifying its right-hand component. Its forked profile is also found in attested 攴 variants.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280146.jpg",
+      "https://www.shuowen.org/view/1968"
+    ]
+  },
+  "3D90D": {
+    "geometry": "700c4c2025b8df6948901a3e3420f161a15ca92132acbe24662ff38a5c4bab94",
+    "ids": ["⿰启攵"],
+    "path": "1",
+    "strokes": [3, 4, 5, 6, 7, 8, 11]
+  },
+  "3D90E": {
+    "geometry": "7f6f20e96b9e51bed347c128c8c89e5e1fb83acabae683d8535214ac34536bed",
+    "ids": ["⿰彳𰕎", "⿰育攵"],
+    "path": "1.1",
+    "strokes": [6, 7, 8, 9, 14]
+  },
+  "3D90F": {
+    "geometry": "c14b551e8be641f1f54420b997cb5584e0ee5528e353e92c6356314e4faa2dbc",
+    "ids": ["⿰𢔸攵"],
+    "path": "1",
+    "strokes": [8, 9, 10, 11, 12, 13, 18],
+    "note": "Ancient form of 徹 under 攴. Duan identifies the changed middle element as 鬲. The forked element on the right remains separately visible.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280147.jpg",
+      "https://www.shuowen.org/view/1989"
+    ]
+  },
+  "3D910": {
+    "geometry": "70772174da5f6af75586d195d60f3ad49bcf0d3c89cafe5fdcff267bb17c9f9a",
+    "ids": ["⿱𢻻聿", "⿰户攴"],
+    "path": "0.1",
+    "strokes": [2, 3, 4, 5, 6, 7]
+  },
+  "3D911": {
+    "geometry": "e555d8c3c81512821d1563222075b76935a9285e765b75cdf1382269766d2880",
+    "ids": ["⿰每攵"],
+    "path": "1",
+    "strokes": [9, 10, 11, 12, 13]
+  },
+  "3D912": {
+    "geometry": "24352d83936829e5a4721f1f139492fef2aafca9ad8423d5185162fd55df81ed",
+    "ids": ["⿰民攵"],
+    "path": "1",
+    "strokes": [3, 4, 5, 6, 7, 8]
+  },
+  "3D913": {
+    "geometry": "650780bd95a27a22ba43dcffc9d1ff28daa364a122abc58b860e5ec90a429d37",
+    "ids": ["⿰矛攵"],
+    "path": "1",
+    "strokes": [4, 5, 6, 7, 8, 9]
+  },
+  "3D914": {
+    "geometry": "11507f346c7613bf9fca8a96390613ee5fb6c149ba573028a765a776fd16b20d",
+    "ids": ["⿰白攵"],
+    "path": "1",
+    "strokes": [3, 4, 5, 6, 7]
+  },
+  "3D915": {
+    "geometry": "1b7c765df6934b18730ee42dd021b9d58afab6fee27341793bf0074b339f53e8",
+    "ids": ["⿱𭣴正", "⿰束攴"],
+    "path": "0.1",
+    "strokes": [2, 3, 4, 5, 11]
+  },
+  "3D916": {
+    "geometry": "3bb4842ec6f42fd8ee2e1ac923a70905dbad8e83c7d208a034adf8693ff51b1f",
+    "ids": ["⿰交攵"],
+    "path": "1",
+    "strokes": [4, 5, 6, 7, 9]
+  },
+  "3D917": {
+    "geometry": "d7f697a39a834a867831fc8f6456ad29f620f1aec3b96ab0e1fafe62eada25a6",
+    "ids": ["⿰古攵"],
+    "path": "1",
+    "strokes": [2, 3, 4, 5, 6, 7]
+  },
+  "3D918": {
+    "geometry": "79819161e473a2641cf7a067a2b620799c554c3e01dc41b697c8a7ab048e3f32",
+    "ids": ["⿰正攵"],
+    "path": "1",
+    "strokes": [2, 3, 4, 5, 8]
+  },
+  "3D919": {
+    "geometry": "5217ec29d425184fd8bcbb94fa23262711af3578d2f71192ebaecea3e3ae2fb4",
+    "ids": ["⿰也攴"],
+    "path": "1",
+    "strokes": [5, 6, 7, 8, 9]
+  },
+  "3D91A": {
+    "geometry": "2b9d272b2c2be4bd9b7e3fca8f78c53ea035c68d04dfdb4d93646c48f2a2bcd2",
+    "ids": ["⿰旉攵"],
+    "path": "1",
+    "strokes": [7, 8, 9, 10, 15]
+  },
+  "3D91B": {
+    "geometry": "e21c5f22d8f8afdcc824ccc97ee94e85a5299d7163fcff3a39d5d398ae2092c7",
+    "ids": ["⿰典攵"],
+    "path": "1",
+    "strokes": [4, 5, 6, 7, 8, 15]
+  },
+  "3D91C": {
+    "geometry": "a1ffc380eb8dfdc19b69c703b3508e870e01c622dc14c9c0b5b3925735d0dbbb",
+    "ids": ["⿰麗攴"],
+    "path": "1",
+    "strokes": [6, 7, 8, 9, 10, 11]
+  },
+  "3D91D": {
+    "geometry": "e9e55c38b997e0fa40ffa536bb47d23ea2acf77d9deb1246f3bd7bbed0d33ce1",
+    "ids": ["⿰婁攴"],
+    "path": "1",
+    "strokes": [7, 8, 9, 11, 13]
+  },
+  "3D91E": {
+    "geometry": "32b5313bda51429113a65f3ff7d69df5f7953ddc34b7465c2c62f3fa422df762",
+    "ids": ["⿰湅攵"],
+    "path": "1",
+    "strokes": [2, 3, 4, 13, 15]
+  },
+  "3D91F": {
+    "geometry": "69c73b7de023472cd51399cc1df98d78bceedfc0f49e302701990ff2fe1b6b2c",
+    "ids": ["⿰子攵"],
+    "path": "1",
+    "strokes": [0, 1, 2, 3, 6]
+  },
+  "3D920": {
+    "geometry": "181acac92f66d246cd9748164d39de7cbe01955ffff14c8eb34e75b190b131ee",
+    "ids": ["⿰分攵"],
+    "path": "1",
+    "strokes": [1, 2, 3, 4, 8]
+  },
+  "3D921": {
+    "geometry": "ee157118c8c53f9c8477298fcb676013f05eb5be582f5c74243ac4ef003d6744",
+    "ids": ["⿰旱攴"],
+    "path": "1",
+    "strokes": [2, 3, 4, 5, 8]
+  },
+  "3D922": {
+    "geometry": "941f551881281f5fdf63a4dc572933a87ea6cbb36923fe2c9895f088bf298f10",
+    "ids": ["⿰豈攴"],
+    "path": "1",
+    "strokes": [5, 6, 9, 10]
+  },
+  "3D923": {
+    "geometry": "81b9cdd1937f39f01a296dac89f609dc7e442a246130b5f260adc3bd8eea75f7",
+    "ids": ["⿰尚攵"],
+    "path": "1",
+    "strokes": [2, 3, 4, 5, 10]
+  },
+  "3D924": {
+    "geometry": "7b0ff04c3f50532ecbf25a256ab3cf9fddd1f120527609f5c5a3d86b490a493b",
+    "ids": ["⿰伸攵"],
+    "path": "1",
+    "strokes": [5, 6, 7, 8, 12, 13]
+  },
+  "3D925": {
+    "geometry": "209feb6c20d49660de4e4f415ee8fabb9395c2034c733435eaa3524138e3e017",
+    "ids": ["⿰己攵"],
+    "path": "1",
+    "strokes": [0, 1, 2, 3, 5]
+  },
+  "3D926": {
+    "geometry": "6aa34234f9aac61c30654b6e302afc1eadeb815c426495657ae74a839e0982c1",
+    "ids": ["⿱䜌攴"],
+    "path": "1",
+    "strokes": [5, 7, 8, 9, 10, 24]
+  },
+  "3D927": {
+    "geometry": "b261aa138e9f59d84575657cd7e8e290826e6f7557759f979ae0780e0206014c",
+    "ids": ["⿱丙攴"],
+    "path": "1",
+    "strokes": [2, 3, 4, 5, 8]
+  },
+  "3D928": {
+    "geometry": "19ea01cfd7f55811667d7298feb3ebf8a8764ce8eb387ca56f1e494657f79ccc",
+    "ids": ["⿰束攵"],
+    "path": "1",
+    "strokes": [0, 1, 2, 6, 8]
+  },
+  "3D929": {
+    "geometry": "1b135f54d7b168d02b2af8e4047ebb39776155a225da008606e1cbc9722a6595",
+    "ids": ["⿰耳攴"],
+    "path": "1",
+    "strokes": [3, 4, 5, 6, 7]
+  },
+  "3D92A": {
+    "geometry": "10f6d59883019bcc1e58e19600589f0589081816b511e124079f81c71ce6f4c1",
+    "ids": ["⿰僉攵"],
+    "path": "1",
+    "strokes": [10, 11, 12, 16, 17]
+  },
+  "3D92B": {
+    "geometry": "3e1de8b9e0ecd95b9a1510e1f8cdaefa4da6012a7e5ed944b31c4e363d7c9e5f",
+    "ids": ["⿰𥹄攵"],
+    "path": "1",
+    "strokes": [2, 3, 4, 5, 13, 14]
+  },
+  "3D92C": {
+    "geometry": "e4e3294e73c82493c4a72ed8f7238d170b3cf55db8c04e0324055295d7e2d139",
+    "ids": ["⿰喬攴"],
+    "path": "1",
+    "strokes": [1, 2, 3, 4, 5, 6]
+  },
+  "3D92D": {
+    "geometry": "b46f6c59c5c71139387eb2c5259e72da0c0c9473dc67d89633042120fc098009",
+    "ids": ["⿰合攴"],
+    "path": "1",
+    "strokes": [3, 4, 5, 6, 9]
+  },
+  "3D92E": {
+    "geometry": "ad2e1bc8fa6b990bf2b4363276cdfe26e4672d4cd00bd53a1d3ab94e8ca2a3a0",
+    "ids": ["⿰陳攵"],
+    "path": "1",
+    "strokes": [3, 4, 5, 6, 7, 8]
+  },
+  "3D92F": {
+    "geometry": "ecb41d003f4e9a0fcaea876075f9544ba0f68ffa57790758eb13ba0ce806513e",
+    "ids": ["⿰啻攴"],
+    "path": "1",
+    "strokes": [4, 5, 6, 13, 14]
+  },
+  "3D930": {
+    "geometry": "7d14937aa462c921cbf5f785b00457272cb59a459f391232034f25ed6387099e",
+    "ids": ["⿰求攵"],
+    "path": "1",
+    "strokes": [2, 3, 4, 5, 11]
+  },
+  "3D931": {
+    "geometry": "c79d6ffdf6a3cd15a5aa96bc8d43f70d9f8e20f3eba914cdbaa7bbc7f3801f30",
+    "ids": ["⿰兌攵"],
+    "path": "1",
+    "strokes": [2, 3, 4, 5, 10]
+  },
+  "3D932": {
+    "geometry": "d20f18238cbd5a64d45d98a9a23414044e91f02d2b2d39e12d9aac7b500e6ba5",
+    "ids": ["⿰睪攴"],
+    "path": "1",
+    "strokes": [7, 8, 9, 10, 14]
+  },
+  "3D933": {
+    "geometry": "0fa5145e780220ad10b113ec9cabd0c92d5a8e44f7d1823730d56dfae6d09876",
+    "ids": ["⿰𤆍攴"],
+    "path": "1",
+    "strokes": [4, 5, 6, 7, 8, 9]
+  },
+  "3D934": {
+    "geometry": "8fd51640a81bb3f27ba4e49bbdc948492c48c5d175bbbf4eb5fd61ff12cec476",
+    "ids": ["⿰亦攵"],
+    "path": "1",
+    "strokes": [4, 5, 6, 7, 11, 12]
+  },
+  "3D935": {
+    "geometry": "ae306fa7f6524e90a2d9c1d7a2abd830b91d073bc05760dac0574a25812b2469",
+    "ids": ["⿲亻丨攵"],
+    "path": "2",
+    "strokes": [1, 2, 3, 4, 5, 6]
+  },
+  "3D936": {
+    "geometry": "a2703edb5c99819eef0e197981e2a2a8a106605d4bf633777c5cc6fd1e5db832",
+    "ids": ["⿰氵攴"],
+    "path": "1",
+    "strokes": [0, 1, 2, 3, 9]
+  },
+  "3D937": {
+    "geometry": "608a0f6e7779bedbe8270e21ceaffb7bd968b106f91f71fc766ce6db2a331283",
+    "ids": ["⿰亾攴"],
+    "path": "1",
+    "strokes": [3, 4, 6, 7, 8]
+  },
+  "3D938": {
+    "geometry": "151672c7e45e7b13072d26eb14353e73388e11d9a5132957ca16913e1e87d75c",
+    "ids": ["⿰米攵"],
+    "path": "1",
+    "strokes": [0, 1, 2, 3, 4, 11]
+  },
+  "3D93A": {
+    "geometry": "2c74d5c64e58d0e7c8ac62c9d407e4d30189d4f801505ec915ca8b1d9d2d65fb",
+    "ids": ["⿰易攴"],
+    "path": "1",
+    "strokes": [7, 8, 9, 10, 11]
+  },
+  "3D93B": {
+    "geometry": "a0d3bcae1e8c2baaead682e35a9d3619d6742d75f1a39672f223abc6f8a40b7d",
+    "ids": ["⿰韋攴"],
+    "path": "1",
+    "strokes": [4, 5, 6, 7, 8, 9]
+  },
+  "3D93C": {
+    "geometry": "b3db78ccdf26f1d7fe52889e8079501bb91576e94c4017cb46538c999f2dbcc6",
+    "ids": ["⿰𦎧攴"],
+    "path": "1",
+    "strokes": [7, 8, 12, 13]
+  },
+  "3D93D": {
+    "geometry": "89673d4f8809673c7165d74cc21462de53080bc4b71067365d52171a9125a8ab",
+    "ids": ["⿰⿱君⿱卝干攴"],
+    "path": "1",
+    "strokes": [10, 11, 12, 13, 14, 15]
+  },
+  "3D93E": {
+    "geometry": "bcf4bfbb3a53d88b7a619bc0996386c78f640d7dc4a3fb2e14f0133fd345bcfd",
+    "ids": ["⿰貝攵"],
+    "path": "1",
+    "strokes": [4, 5, 6, 7, 8, 9]
+  },
+  "3D93F": {
+    "geometry": "c6f90b78ed32809392cc1cacb50375659bed13649a27043e0aa3e8100c5a33d6",
+    "ids": ["⿰⿱貝貝攴"],
+    "path": "1",
+    "strokes": [10, 11, 12, 13, 14, 15],
+    "note": "Zhou-script 敗 substitutes paired 貝 (賏). The entry analyzes the headword with 攴, and the pair of 貝 is visible alongside the right-hand element.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280150.jpg",
+      "https://www.shuowen.org/view/2033"
+    ]
+  },
+  "3D940": {
+    "geometry": "9172a3f3d4c11f47f03d2004f3046ab2feb545b80cff6d82e31d874f88296254",
+    "ids": ["⿰𤔔攴"],
+    "path": "1",
+    "strokes": [8, 9, 10, 11, 12, 13]
+  },
+  "3D941": {
+    "geometry": "0c92068730be5e53222ec9d74176caf94cd3c1530f5b699b6e727f7d495a2edf",
+    "ids": ["⿱宀⿺元攴", "⿺元攴"],
+    "path": "1.1",
+    "strokes": [6, 7, 8, 11]
+  },
+  "3D942": {
+    "geometry": "bd193046688dfd45bdfe3b923fcc0ec15a2ad50aee27b2c083b8d5fed5deb99a",
+    "ids": ["⿰蚩攴"],
+    "path": "1",
+    "strokes": [0, 1, 2, 3, 8]
+  },
+  "3D943": {
+    "geometry": "9f212839b601e415a25d207d5b1fe6bd682ef966438b5b7138cf33e32dcb20e0",
+    "ids": ["⿰度攴"],
+    "path": "1",
+    "strokes": [3, 4, 9]
+  },
+  "3D944": {
+    "geometry": "567b136f1c5f66684e00fa5f0aa30de66ce51f58d17d738e24c4543f9a4efa52",
+    "ids": ["⿰念攵"],
+    "path": "1",
+    "strokes": [8, 9, 10, 11, 12]
+  },
+  "3D945": {
+    "geometry": "ea0f40def6f7376fd31027781a3b13c592fd21eef1ddf588948ab30906347846",
+    "ids": ["⿰畢攵"],
+    "path": "1",
+    "strokes": [1, 2, 3, 4, 9]
+  },
+  "3D946": {
+    "geometry": "4878866d0b08c3d784b04cff9f749e9fe682fa87b6f016bbd4faf64b7e2d2be4",
+    "ids": ["⿰丩攵"],
+    "path": "1",
+    "strokes": [0, 1, 2, 3, 6]
+  },
+  "3D947": {
+    "geometry": "9d973a73f060c5ad0ae6cebe29a019b63c0f62daf503c57cc392a29abb11c9c3",
+    "ids": ["⿰壴攴"],
+    "path": "1",
+    "strokes": [7, 8, 9, 10, 11]
+  },
+  "3D948": {
+    "geometry": "4755edecabcaf0af2edd4e2e89ad66aaecaf7524ceb30b47b154b293ec6ce3b7",
+    "ids": ["⿰丂攵"],
+    "path": "1",
+    "strokes": [1, 2, 3, 5]
+  },
+  "3D949": {
+    "geometry": "976609a14ddb9237110189322365d55c02f8d63da65c7c1bbcceef4529fa67ed",
+    "ids": ["⿰句攴"],
+    "path": "1",
+    "strokes": [4, 5, 6, 7, 8]
+  },
+  "3D94A": {
+    "geometry": "5e2a399bdf827b4b357b08adba1da434bc57c60117d571e6cacd3dc580833b28",
+    "ids": ["⿰工攵"],
+    "path": "1",
+    "strokes": [1, 4, 5, 6]
+  },
+  "3D94B": {
+    "geometry": "7a48c62e2c534401fb7054bd601c50aeb0c8968b80828a39bcdc6a59708709a5",
+    "ids": ["⿰高攴"],
+    "path": "1",
+    "strokes": [3, 4, 5, 7]
+  },
+  "3D94C": {
+    "geometry": "5b45bff92e717ec0e84d17b6709522a9cbbb665bdbeb7689c53040c361958d33",
+    "ids": ["⿰豖攴"],
+    "path": "1",
+    "strokes": [5, 6, 7, 8, 11]
+  },
+  "3D94D": {
+    "geometry": "f3d0389283f819fe13769a83499ca179b088690348230030f751dc55b6667c11",
+    "ids": ["⿰𡉚攴"],
+    "path": "1",
+    "strokes": [5, 6, 7, 8, 9]
+  },
+  "3D94F": {
+    "geometry": "5506892c1b126804134223be9c779f9bdbcda92032252d0e429cbef0e34cc58d",
+    "ids": ["⿰蜀攴"],
+    "path": "1",
+    "strokes": [3, 4, 5, 8]
+  },
+  "3D950": {
+    "geometry": "ece1e010adf0504d132487e8bafcba987b6c4ea5c6f953a2a2978ce0b7b3ed47",
+    "ids": ["⿰昬攴"],
+    "path": "1",
+    "strokes": [5, 6, 7, 8]
+  },
+  "3D951": {
+    "geometry": "42c92c680bdf710516157c628dc843ae0eaa94ea130e1a9c426ecfec128f0534",
+    "ids": ["⿰昏攵"],
+    "path": "1",
+    "strokes": [7, 8, 9, 11]
+  },
+  "3D952": {
+    "geometry": "7f97608a1fa449781e4aa8a3362e9f4b35fac8f07aa6a4b61471ff2646dde1ec",
+    "ids": ["⿰吾攵"],
+    "path": "1",
+    "strokes": [8, 9, 10, 14]
+  },
+  "3D953": {
+    "geometry": "aaea070dbcdc862d5df701013a3f2992230b6c843d39614317519a8d80f5e2b2",
+    "ids": ["⿰果攴"],
+    "path": "1",
+    "strokes": [2, 3, 6, 7]
+  },
+  "3D954": {
+    "geometry": "b06e9a86c8c2db93a1077f2c009c944c8af194953af5ffc72bbdd604b8267f04",
+    "ids": ["⿰釒攴"],
+    "path": "1",
+    "strokes": [7, 8, 9, 10, 11]
+  },
+  "3D955": {
+    "geometry": "5793f4ca35d11745a8718a7ea8fe9f28d4295d72831e006b1de72a6e71bdd9e4",
+    "ids": ["⿰𠷎攴"],
+    "path": "1",
+    "strokes": [1, 2, 3, 8]
+  },
+  "3D956": {
+    "geometry": "a1656fc96e212139a1cd8e58c800febc2276a8889677041a216379d549c0f0e5",
+    "ids": ["⿰田攵"],
+    "path": "1",
+    "strokes": [2, 3, 4, 5]
+  },
+  "3D957": {
+    "geometry": "d871357167ae320b6dafe5b33d81e0188d5763a444ac99135da79aca82f06327",
+    "ids": ["⿰巳攴"],
+    "path": "1",
+    "strokes": [0, 1, 2, 3, 4]
+  },
+  "3D958": {
+    "geometry": "ccd0a18f846a60880c3c5e6e389ca0897e5380b42ebad47c016298e451ffd506",
+    "ids": ["⿰余攴"],
+    "path": "1",
+    "strokes": [2, 3, 4, 9]
+  },
+  "3D959": {
+    "geometry": "6cba770cfcf4fefe9249f3d44489bf55a6a6026405b92f4ec6d6cd8011869fbc",
+    "ids": ["⿰褱攴"],
+    "path": "1",
+    "strokes": [13, 14, 15, 20]
+  },
+  "3D95A": {
+    "geometry": "8b7c70ad092956b7ac936c87555fe9024e03597ba52e1865a62777e8a05d08f9",
+    "ids": ["⿰卑攴"],
+    "path": "1",
+    "strokes": [4, 5, 6, 7, 8]
+  },
+  "3D95B": {
+    "geometry": "d8bd7c862e0441968171e476be1dd1bb6a013b5e488e08c03baa696675fb13bf",
+    "ids": ["⿰兒攴"],
+    "path": "1",
+    "strokes": [5, 6, 9, 10]
+  },
+  "3D95C": {
+    "geometry": "3fe08336f448fd786dff6d3c4b16fc79370c6beef1fa3a2493dbd580edbdd624",
+    "ids": ["⿰牜攴"],
+    "path": "1",
+    "strokes": [0, 1, 2, 6]
+  },
+  "3D95D": {
+    "geometry": "9e2d27b5e60c9b13fe866d1c132d93f139074abbf4f935ed8be8df3d55d9d698",
+    "ids": ["⿰朿攵"],
+    "path": "1",
+    "strokes": [1, 2, 3, 9]
+  },
+  "3D95E": {
+    "geometry": "86b80786a585dfa9adbe2fb1b733a93b66deafe656ecbc56044c40247a4ea8ea",
+    "ids": ["⿰算攴"],
+    "path": "1",
+    "strokes": [8, 9, 10, 16]
+  },
+  "3D95F": {
+    "geometry": "ab8fafcab8b3eda35cddc2deae004bd650772d2eff3f845ae44605c24e94b02e",
+    "ids": ["⿰堯攴"],
+    "path": "1",
+    "strokes": [5, 6, 7, 15]
+  },
+  "3D960": {
+    "geometry": "24f0ff8128b49cef6a6fdd2fd71cb1e3e6cd167172d3496a4e5a588532a749bc",
+    "ids": ["⿰孝攵"],
+    "path": "1",
+    "strokes": [0, 1, 2, 5]
+  },
+  "3D962": {
+    "geometry": "4210717ff0fa1c39a66196126d797ea77c646f01fa3e07f90dcbc71bcca27d64",
+    "ids": ["⿰爻攴"],
+    "path": "1",
+    "strokes": [0, 1, 6, 7],
+    "note": "Second ancient form of 教. Duan explicitly analyzes this form as 攴 and 爻.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280151.jpg",
+      "https://www.shuowen.org/view/2064"
+    ]
+  },
+  "3D963": {
+    "geometry": "a07ea0f68afeefc098643f9585e98c3a71730c9bfc3673540aef87a7875b5fc7",
+    "ids": ["⿰學攴"],
+    "path": "1",
+    "strokes": [4, 5, 6, 16]
+  },
+  "3D97B": {
+    "geometry": "592472e6350347df5d0103c1412dbdcd79ce9335fd0db63efd9f03c4f440f326",
+    "ids": ["⿱目攴"],
+    "path": "1",
+    "strokes": [2, 3, 4, 5]
+  },
+  "3D97C": {
+    "geometry": "d775e5748b9eb31cfa76053b24ac01c2410fe4afcb876d4b2d58273737bfadb7",
+    "ids": ["⿱⿱⺈{113}𥄎", "⿱目攴"],
+    "path": "1.1",
+    "strokes": [5, 6, 7, 8, 9]
+  },
+  "3D97D": {
+    "geometry": "b560a25a0528411923e21c1f16243f913ebef1767435bdd000555390ccbf4460",
+    "ids": ["⿵門𥄎", "⿱目攴"],
+    "path": "1.1",
+    "strokes": [5, 6, 10, 11]
+  },
+  "3D97E": {
+    "geometry": "2e65ed59456031badd6fca2fbb9d43ceeab41df1ead39a940ca33ca1072ba8c2",
+    "ids": ["⿱大𥄎", "⿱目攴"],
+    "path": "1.1",
+    "strokes": [2, 3, 5, 6]
+  },
+  "3D9C9": {
+    "geometry": "1e129458a1a53847170ed3bad8d8f24ad62f8ba74f752b92037853baf44c97cb",
+    "ids": ["⿰⿸户目攴"],
+    "path": "1",
+    "strokes": [6, 7, 8, 9, 10]
+  },
+  "3D9DD": {
+    "geometry": "08aaf555b4b47f5020869354228ae2a1b254190713fe3f34a3724ba7baaf2267",
+    "ids": ["⿱敝目", "⿰㡀攵"],
+    "path": "0.1",
+    "strokes": [2, 3, 4, 11, 13]
+  },
+  "3DA74": {
+    "geometry": "f3a22cfcfab033c5cf9301dcde44e7ff93e4fba091490bc12fc769b99c82240e",
+    "ids": ["⿰⿱林隹攴"],
+    "path": "1",
+    "strokes": [13, 14, 15, 16, 24]
+  },
+  "3DAF8": {
+    "geometry": "b3ac73e6d5a28162e5be62f7cf9679eba724922ad70e7e1586d75a6a768812a8",
+    "ids": ["⿱敄鳥", "⿰矛攵"],
+    "path": "0.1",
+    "strokes": null,
+    "decision": "uncertain",
+    "note": "The upper-right outline lacks a separable hand matching the proposed 敄 decomposition."
+  },
+  "3DB1B": {
+    "geometry": "576acbcc03848ea268bf58170b4046d827a5e630248336905b2260f999403584",
+    "ids": ["⿰鳥⿰𦎧攵", "⿰𦎧攵"],
+    "path": "1.1",
+    "strokes": [5, 6, 14, 15]
+  },
+  "3DB2B": {
+    "geometry": "f78c4cffd49e01a1b638fa33dd34d7c43d91ca5a1e577f5163565d01e7dc1922",
+    "ids": ["⿱敝鳥", "⿰㡀攵"],
+    "path": "0.1",
+    "strokes": [4, 5, 6, 7, 16]
+  },
+  "3DB64": {
+    "geometry": "50aae1eb9731515619b906398d271c78224ff4280995304ca11a1aad5fa351c8",
+    "ids": ["⿰方攵"],
+    "path": "1",
+    "strokes": [5, 6, 7, 8]
+  },
+  "3DB65": {
+    "geometry": "185bae8033384cc52ab3a8705803bd3e08be42b45d031135a267f1521b297633",
+    "ids": ["⿰⿱出方攴"],
+    "path": "1",
+    "strokes": [4, 5, 6, 7, 11]
+  },
+  "3DB66": {
+    "geometry": "35d0a3b221a6a84c8d8c04e7c7cbd3a075e7a5ca85f758d85e65ef72debf594f",
+    "ids": ["⿰⿱白方攵"],
+    "path": "1",
+    "strokes": [5, 6, 7, 8, 10]
+  },
+  "3DB73": {
+    "geometry": "dfd52337f2e1d779d0a4a5db3f0fda744c7f83634557559de57ad46117f7dc66",
+    "ids": ["⿰⿱𫜹古攵"],
+    "path": "1",
+    "strokes": null,
+    "decision": "uncertain",
+    "note": "The Chen Changzhi printing lists this drawing as an ancient form of 敢. Duan Yucai identifies 殳 in a separately illustrated Zhou-script form. The ancient form’s fork remains uncertain.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280190.jpg",
+      "https://www.shuowen.org/view/2514"
+    ]
+  },
+  "3DBC3": {
+    "geometry": "5faa68a9898e7e422e6ad93aabd9b2752046bc8fb990d22af70a936c6f0f5691",
+    "ids": ["⿰骨㪅", "⿱丙攴"],
+    "path": "1.1",
+    "strokes": [3, 11, 12, 13]
+  },
+  "3DC31": {
+    "geometry": "0446ec8c2a5f59fd875b41f2a124082f9a5b35603ccaec7ecc4af7d2cdfc0313",
+    "ids": ["⿲亻丨⿱攴⺝", "⿱攴⺝"],
+    "path": "2.0",
+    "strokes": [5, 6, 7, 8, 11]
+  },
+  "3DC57": {
+    "geometry": "37453475814a20124f417a33e6edfbe038ef6ad617ca33f0969e44153f70c63f",
+    "ids": ["⿰⿱林⺝攴"],
+    "path": "1",
+    "strokes": [0, 1, 2, 3, 15]
+  },
+  "3DC6A": {
+    "geometry": "70106c6756e93d517ab77bc0bed23a64aacd99a396a19c3537252bd4e3bf605d",
+    "ids": ["⿱𢼄⺝", "⿰户攵"],
+    "path": "0.1",
+    "strokes": [6, 7, 8, 9, 11]
+  },
+  "3DCA0": {
+    "geometry": "1ec4026ad47ff9a8e6ab2e626540d832fb47378b961e07eb8420a76b553a4109",
+    "ids": ["⿱⿰未攴⿸厂刀", "⿰未攴"],
+    "path": "0.1",
+    "strokes": [1, 2, 3, 4, 10]
+  },
+  "3DCFA": {
+    "geometry": "c2cb6604105d773be0b4e511cb5e1885e842cb16674eb3ea414f412ae1f92b04",
+    "ids": ["⿱敫角", "⿰⿱白方攵"],
+    "path": "0.1",
+    "strokes": [4, 5, 6, 7]
+  },
+  "3DD07": {
+    "geometry": "fbd94bba4ead804705a8a9b4977a91e212dabec35305c299bb6830fd171fb4c3",
+    "ids": ["⿱𥫗攸", "⿲亻丨攵"],
+    "path": "1.2",
+    "strokes": [1, 2, 3, 4, 10]
+  },
+  "3DD09": {
+    "geometry": "3c772cd71de2d3c4596b35f28d28a19057a3e3e06d27fb0d8d0f6ea11285b36f",
+    "ids": ["⿱𥫗微", "⿰彳𢼸", "⿰𡵂攵"],
+    "path": "1.1.1",
+    "strokes": [3, 4, 5, 6, 14]
+  },
+  "3DD0A": {
+    "geometry": "35fbe1652a261efcba5d0c0af25e720caa22f1794036c3f3aff53e40ef7ce1f8",
+    "ids": ["⿱𥫗𢼸", "⿰𡵂攵"],
+    "path": "1.1",
+    "strokes": [6, 7, 8, 9, 10, 16]
+  },
+  "3DD39": {
+    "geometry": "2c6207a00d0dcb8e2fb23fac29aaae8c1ac164e758cd9c0fd7fed0f43bd19039",
+    "ids": ["⿱𥫗數", "⿰婁攵"],
+    "path": "1.1",
+    "strokes": [5, 6, 7, 8, 14]
+  },
+  "3DD4B": {
+    "geometry": "61e8a2f712fd80e256be7eb2bf93166c8591a1fa5142b5e9ea35b2873e35e3f1",
+    "ids": ["⿱𥫗斂", "⿰僉攵"],
+    "path": "1.1",
+    "strokes": [1, 2, 3, 4, 15]
+  },
+  "3DD5E": {
+    "geometry": "7ce6990e977df29480c2b87805b22d7c4a20beaab2de191b53ed65f538a0e7af",
+    "ids": ["⿱𥫗𠊳", "⿰亻㪅", "⿱丙攴"],
+    "path": "1.1.1",
+    "strokes": [10, 11, 12]
+  },
+  "3DEA7": {
+    "geometry": "d14054de441435a31bc6a72588a60b4f2d2bfbbbec5f5d8ad7d6b95eff5b7ff7",
+    "ids": ["⿰飠𢿨", "⿰⿱林⺝攴"],
+    "path": "1.1",
+    "strokes": [10, 11, 20, 21]
+  },
+  "3DEB6": {
+    "geometry": "c94128c7da5d93e769499adadd2930aa4a50e3fa92ee82d28333b59340791eb4",
+    "ids": ["⿰羊攴"],
+    "path": "1",
+    "strokes": null,
+    "decision": "uncertain",
+    "note": "The Chen Changzhi printing labels the glyph an ancient form of 養. It does not identify its detached right-hand strokes. The received entry analyzes the headword with 食 and 羊.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280235.jpg",
+      "https://www.shuowen.org/view/3204"
+    ]
+  },
+  "3DF6E": {
+    "geometry": "7e1d0229a9688dae773240fb737b5d2b514ba3bda55d7e20730a70cc3aa1632f",
+    "ids": ["⿰至攵"],
+    "path": "1",
+    "strokes": null,
+    "decision": "excluded",
+    "note": "The received entry explicitly derives 致 from 夊 and 至. The right-hand component is 夊.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280245.jpg",
+      "https://www.shuowen.org/view/3350",
+      "https://dict.variants.moe.edu.tw/dictView.jsp?ID=36731"
+    ]
+  },
+  "3DFB9": {
+    "geometry": "ddf3c487a398ebab5356e8d630779a926aa5ad4d1f543cd238a705a5adcbe0e1",
+    "ids": ["⿰木敄", "⿰矛攵"],
+    "path": "1.1",
+    "strokes": [4, 5, 6, 7, 12]
+  },
+  "3E035": {
+    "geometry": "6a04cdd33c5bab0aaf800d1fd628537193fd48f2a7c66bde40271b50ca64b6c3",
+    "ids": ["⿰木㪅", "⿱丙攴"],
+    "path": "1.1",
+    "strokes": [0, 1, 5, 6, 7]
+  },
+  "3E058": {
+    "geometry": "50b90c93637762dd690ba7f80e1066c513eb1c657e9520d7d4ef22321b3d80e5",
+    "ids": ["⿰木攴"],
+    "path": "1",
+    "strokes": [0, 1, 2, 3, 4, 8]
+  },
+  "3E130": {
+    "geometry": "82c8c4df0cd4d1ca12e29509d28890b1e90e369a5c3ecd810c7de2ecb927d43f",
+    "ids": ["⿰木敫", "⿰⿱白方攵"],
+    "path": "1.1",
+    "strokes": [2, 3, 4, 10]
+  },
+  "3E131": {
+    "geometry": "cacc0278731497ce0bf49a063fe4a9adcb3a9832402c6ba2312a1fd9e99f7859",
+    "ids": ["⿱𢼄木", "⿰户攵"],
+    "path": "0.1",
+    "strokes": [1, 6, 7, 8]
+  },
+  "3E210": {
+    "geometry": "56335d3e4f96a66813f46b8ccd182f5519ca64c34deea78be4d7064512afabb0",
+    "ids": ["⿱敖貝", "⿰𫠤攵"],
+    "path": "0.1",
+    "strokes": [8, 9, 13, 14]
+  },
+  "3E2A0": {
+    "geometry": "c6c5372334e8875d673d4b2ef849d4e32cdd51e20c56048c09549479be1bce1d",
+    "ids": ["⿱敝邑", "⿰㡀攵"],
+    "path": "0.1",
+    "strokes": [1, 2, 10, 11]
+  },
+  "3E2B6": {
+    "geometry": "f5c3f051fc787f6a6f1ffc4ff771623ce2ef406b97aee2d1c80c6f1317dce506",
+    "ids": ["⿰㪅阝", "⿱丙攴"],
+    "path": "0.1",
+    "strokes": [0, 1, 2, 4, 9]
+  },
+  "3E364": {
+    "geometry": "3d9d96868dfa582bddc3f9b94561f92e8b7f986b13a46f7d9d8051a0f50656aa",
+    "ids": ["⿰方⿱𠂉攸", "⿱𠂉攸", "⿲亻丨攵"],
+    "path": "1.1.2",
+    "strokes": [7, 8, 9, 13]
+  },
+  "3E3F1": {
+    "geometry": "51738d097a1c462e1d23bcd1575f7d6e4c7ce94989689645a290282b36f23e97",
+    "ids": ["⿰禾⿱丙攵", "⿱丙攵"],
+    "path": "1.1",
+    "strokes": [1, 2, 4, 5, 11]
+  },
+  "3E48D": {
+    "geometry": "12cdeb66280b515679f0bd4dce840306d0e42e806f674a11ed088b495e629e21",
+    "ids": ["⿰林攴"],
+    "path": "1",
+    "strokes": [2, 3, 4, 5, 12]
+  },
+  "3E5FD": {
+    "geometry": "f7c350bed8948b784d3fdba391aec1e29d21e0715d5d2d5199ebc637922190a1",
+    "ids": ["⿱覀敫", "⿰⿱白方攵"],
+    "path": "1.1",
+    "strokes": [5, 6, 7, 8, 12]
+  },
+  "3E5FE": {
+    "geometry": "bea93d0140e759b9dae6116dfa732e60c26c78ab9684435ae1740f58f011d4db",
+    "ids": ["⿱雨敫", "⿰⿱白方攵"],
+    "path": "1.1",
+    "strokes": [5, 6, 7, 8, 9, 10]
+  },
+  "3E62A": {
+    "geometry": "42cb6a385dd4ae0fdbf92aed2ba7101f5741acf65ec20c8ce8ce4c3dd499649a",
+    "ids": ["⿲彳⿱山帀攵"],
+    "path": "2",
+    "strokes": [3, 4, 5, 6, 12]
+  },
+  "3E661": {
+    "geometry": "94f731eefadee5bb3922c43a4cb2540c1184d94fa2effe6cdf012960fc2d48a2",
+    "ids": ["⿰白敫", "⿰⿱白方攵"],
+    "path": "1.1",
+    "strokes": [7, 8, 9, 10, 13]
+  },
+  "3E665": {
+    "geometry": "d5afcf42bf17abdefaed1dc3e5d3575830aa7e8a790ea434fa3aa2cc39b9f29e",
+    "ids": ["⿰㡀攵"],
+    "path": "1",
+    "strokes": [0, 1, 2, 3, 4, 5]
+  },
+  "3E6A8": {
+    "geometry": "d162714e39d25b6e7b3e58cac49748f550ca979c474a8de5c61a930457921a53",
+    "ids": ["⿰亻敖", "⿰𫠤攵"],
+    "path": "1.1",
+    "strokes": [5, 6, 10, 13]
+  },
+  "3E6AB": {
+    "geometry": "48409fff3ca99b7dc706eb69849e9ab9b89660438f8d7136c704ed9ec1f0d9a9",
+    "ids": ["⿰亻嚴", "⿱吅𠪚", "⿸厂敢", "⿰⿱乛耳攵"],
+    "path": "1.1.1.1",
+    "strokes": null,
+    "decision": "excluded",
+    "note": "儼 uses 嚴 as its phonetic. Within 嚴, the 𠪚 entry names 敢, recorded under 𠭖 with 𠬪 and 古. The modern IDS projects 攴 onto this older structure.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280363.jpg",
+      "https://www.shuowen.org/view/4980",
+      "https://www.shuowen.org/view/972",
+      "https://www.shuowen.org/view/5951",
+      "https://www.shuowen.org/view/2514",
+      "https://dict.variants.moe.edu.tw/dictView.jsp?ID=18784"
+    ]
+  },
+  "3E6B7": {
+    "geometry": "02d956ac9730734228e47f19c760b10ca823a0fb5eb1e507d758d7c8370a0e5e",
+    "ids": ["⿰亻敬", "⿰苟攵"],
+    "path": "1.1",
+    "strokes": [9, 10, 11, 12]
+  },
+  "3E6F4": {
+    "geometry": "8cd9dad8dbb40d054dfb905f0db4a8e01ae72e66abb85cf60a416789cde33e96",
+    "ids": ["⿰𡵂攵"],
+    "path": "1",
+    "strokes": [5, 6, 7, 8, 10]
+  },
+  "3E702": {
+    "geometry": "12ad30f547792bdf823587a9055d750f12e2c8e917a3bf10084326fe0785da16",
+    "ids": ["⿰亻㪅", "⿱丙攴"],
+    "path": "1.1",
+    "strokes": [3, 4, 5, 9]
+  },
+  "3E7A5": {
+    "geometry": "b13353e7245ea46206ac7222cb33bd72dcedafe0acb4274d5e208d4f7ef39f7f",
+    "ids": ["⿰⿳山一各攵"],
+    "path": "1",
+    "strokes": null,
+    "decision": "uncertain",
+    "note": "Ancient form of 徵. Its headword has an abbreviated 微 and the full 微 has 𢼸 with 攴. The entry does not identify which elements of 微 this ancient form retains.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280376.jpg",
+      "https://www.shuowen.org/view/5217",
+      "https://www.shuowen.org/view/1235",
+      "https://www.shuowen.org/view/5049"
+    ]
+  },
+  "3E854": {
+    "geometry": "7431bbc2adcdf631febe5dad580fba17e2eaba08df7631e1be184c5e36793487",
+    "ids": ["⿱敞毛", "⿰尚攵"],
+    "path": "0.1",
+    "strokes": [2, 3, 4, 5, 12]
+  },
+  "3E88D": {
+    "geometry": "7bdfea7dc02adf4d39f8c3f72790bb7d0875370bb137bda9aeff1e4277b53e19",
+    "ids": ["⿰舟攴"],
+    "path": "1",
+    "strokes": null,
+    "decision": "uncertain",
+    "note": "The received text reads 支 for the ancient 般. Duan emends it to 攴 and notes that his copies read 支. The ordinary 般 has 殳. The choice depends on the edition.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280390.jpg",
+      "https://www.shuowen.org/view/5422"
+    ]
+  },
+  "3E8CB": {
+    "geometry": "6498a4a15032b9b3958f88aa99373c9309acc558d49dc878cf40b59c6aba6914",
+    "ids": ["⿰見微", "⿰彳𢼸", "⿰𡵂攵"],
+    "path": "1.1.1",
+    "strokes": [9, 10, 11, 15]
+  },
+  "3E9D8": {
+    "geometry": "64929d7c6f6abd7849b9afb60e3f2d1fde2a1b2f347f6e4db74951ce0d1de172",
+    "ids": ["⿱髟敄", "⿰矛攵"],
+    "path": "1.1",
+    "strokes": [8, 9, 10, 11, 12]
+  },
+  "3EA33": {
+    "geometry": "2f97aa0e59b99d5c652a86abc43d9cb08f44ed29cf921c9baf7d088e26d4bb28",
+    "ids": ["⿰苟攵"],
+    "path": "1",
+    "strokes": [3, 4, 5, 6, 7, 8]
+  },
+  "3EA63": {
+    "geometry": "474a6176cbd05c8e7e05f764aa4f70dd068c5f3b17387c8197b27b330a7d63b6",
+    "ids": ["⿰昏⿱攴山", "⿱攴山"],
+    "path": "1.0",
+    "strokes": [9, 10, 12, 13]
+  },
+  "3EA64": {
+    "geometry": "22b5a5941e11082dc1724225ee8cf41ab8e9d91e5595d02ce85ed0b1f8618805",
+    "ids": ["⿰昬⿱攵山", "⿱攵山"],
+    "path": "1.0",
+    "strokes": [10, 11, 12, 13, 14]
+  },
+  "3EA80": {
+    "geometry": "846b437cda80e92516a312c079b6cbf95fc9b34f632a8177f389afd5e8d894c2",
+    "ids": ["⿱山嚴", "⿱吅𠪚", "⿸厂敢", "⿰⿱乛耳攵"],
+    "path": "1.1.1.1",
+    "strokes": null,
+    "decision": "excluded",
+    "note": "The entry identifies 嚴 as phonetic. 嚴 contains 𠪚, whose 敢 phonetic has 𠬪 and 古 in the seal headword.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280419.jpg",
+      "https://www.shuowen.org/view/5852",
+      "https://www.shuowen.org/view/972",
+      "https://www.shuowen.org/view/5951",
+      "https://www.shuowen.org/view/2514",
+      "https://dict.variants.moe.edu.tw/dictView.jsp?ID=18784"
+    ]
+  },
+  "3EB26": {
+    "geometry": "5f17a90eaeb4ac8820c3a9727787c3ec7e4da520e431fb60c504f81a6255da0e",
+    "ids": ["⿰石嚴", "⿱吅𠪚", "⿸厂敢", "⿰⿱乛耳攵"],
+    "path": "1.1.1.1",
+    "strokes": null,
+    "decision": "excluded",
+    "note": "The entry identifies 嚴 as phonetic. 嚴 contains 𠪚, whose 敢 phonetic has 𠬪 and 古 in the seal headword.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280428.jpg",
+      "https://www.shuowen.org/view/6004",
+      "https://www.shuowen.org/view/972",
+      "https://www.shuowen.org/view/5951",
+      "https://www.shuowen.org/view/2514",
+      "https://dict.variants.moe.edu.tw/dictView.jsp?ID=18784"
+    ]
+  },
+  "3EBF5": {
+    "geometry": "5089d631148f4a817351c107b116c78f272e830a6bca061e531f315299fbde5d",
+    "ids": ["⿰區攴"],
+    "path": "1",
+    "strokes": [3, 4, 5, 6, 7, 12],
+    "note": "The received entry identifies 攴 in the ancient form of 驅. Duan Yucai distinguishes this form from 毆.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280447.jpg",
+      "https://www.shuowen.org/view/6178"
+    ]
+  },
+  "3EBF7": {
+    "geometry": "904081a87d5d60f90fbb5cae85c9174d6b9065123b05f3b95a2949155766b81e",
+    "ids": ["⿱敄馬", "⿰矛攵"],
+    "path": "0.1",
+    "strokes": [14, 15, 18, 19]
+  },
+  "3EBFE": {
+    "geometry": "a1f639c89d189604b030662e4f008db2a1e58257968b2331d79f39d5a610014a",
+    "ids": ["⿱敬馬", "⿰苟攵"],
+    "path": "0.1",
+    "strokes": [20, 21, 22, 23, 25]
+  },
+  "3ECFE": {
+    "geometry": "7d801c9bdf153645f9f39de075bf457ded2ddb008243ea363a5883bc8df36dbe",
+    "ids": ["⿰⿳㐅㐅火攵"],
+    "path": "1",
+    "strokes": [12, 13, 14, 15, 18]
+  },
+  "3ED0D": {
+    "geometry": "160fd2c3c51ac018a24fa1c633850081ddcde48beef2945d8eb02b0db0b864e0",
+    "ids": ["⿱𢾕麥", "⿰⿱出方攵"],
+    "path": "0.1",
+    "strokes": [15, 16, 17, 18, 24]
+  },
+  "3ED88": {
+    "geometry": "49b078249014a5ab59ad097523cdce580ffb7a380283b5fcdeb6de28344dc16f",
+    "ids": ["⿰彳𪑛", "⿰⿳山一黑攵"],
+    "path": "1.1",
+    "strokes": [15, 16, 17, 18]
+  },
+  "3ED93": {
+    "geometry": "27dae2be04f1d1b50bf1e8a19eb5fbc4313b749e83d4436b7788080b6f868a47",
+    "ids": ["⿰黑敢", "⿰⿱乛耳攵"],
+    "path": "1.1",
+    "strokes": null,
+    "decision": "excluded",
+    "note": "The entry identifies 敢 as phonetic. The seal head for 敢 is analyzed with 𠬪 and 古.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280469.jpg",
+      "https://www.shuowen.org/view/6543",
+      "https://www.shuowen.org/view/972",
+      "https://www.shuowen.org/view/5951",
+      "https://www.shuowen.org/view/2514",
+      "https://dict.variants.moe.edu.tw/dictView.jsp?ID=18784"
+    ]
+  },
+  "3EDE8": {
+    "geometry": "aea2a30acca189316a5475bb113e68e0ee37e60fbbddf09ad4075f7b48ad2cdd",
+    "ids": ["⿱⿰㚔攴皿", "⿰㚔攴"],
+    "path": "0.1",
+    "strokes": [10, 11, 12, 13, 21]
+  },
+  "3EDF8": {
+    "geometry": "f06fb8b6b1a11d53cd4a91ba35102069c62a70f55aa1750ad367701746726a05",
+    "ids": ["⿰⿱乑丂攴"],
+    "path": "1",
+    "strokes": null,
+    "decision": "uncertain",
+    "note": "The entry identifies an ancient form of 奏 and leaves the right element unnamed. The Ministry of Education cites later dictionaries that file its clerical transcription under 攴.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280476.jpg",
+      "https://www.shuowen.org/view/6626",
+      "https://dict.variants.moe.edu.tw/dictView.jsp?ID=-9439&la=0"
+    ]
+  },
+  "3EE54": {
+    "geometry": "674cc69e1b1c0a23f38df8a296a442ae1eda4839020d578c49e8fb324b4985ab",
+    "ids": ["⿱敬心", "⿰苟攵"],
+    "path": "0.1",
+    "strokes": [10, 11, 12, 13, 16]
+  },
+  "3EED1": {
+    "geometry": "9392d3d224fad51a87ede4f7d7004acc6d01aa7d71a48e921c7971b3d7ca4687",
+    "ids": ["⿰忄敫", "⿰⿱白方攵"],
+    "path": "1.1",
+    "strokes": [6, 7, 8, 12]
+  },
+  "3EEEE": {
+    "geometry": "6554007a8ea57fb145f96c8e9e017aa720168fec56dea6e72ad4fcf79b9a2307",
+    "ids": ["⿰𦎫⿱攵心", "⿱攵心"],
+    "path": "1.0",
+    "strokes": [3, 4, 5, 6, 7]
+  },
+  "3EF4D": {
+    "geometry": "82776ede7c8da8ac8fc17af35bd708da30362edf9d1a8833ba8d80ec45f7beb6",
+    "ids": ["⿱徵心", "⿰彳𢽠", "⿰𱖔攵"],
+    "path": "0.1.1",
+    "strokes": [17, 18, 19, 20, 21, 22]
+  },
+  "3EFA6": {
+    "geometry": "10610fbf3e087b291725026f3af58d57540d77eaccf491fbb6a09c06ab73b347",
+    "ids": ["⿰氵敖", "⿰𫠤攵"],
+    "path": "1.1",
+    "strokes": [3, 4, 5, 6, 14]
+  },
+  "3EFDE": {
+    "geometry": "4890884b6ce39ea06faeaf341425516a603689c7e54a08c4b9df1991955c0737",
+    "ids": ["⿰氵寇", "⿱宀⿺元攴", "⿺元攴"],
+    "path": "1.1.1",
+    "strokes": [4, 5, 6, 7, 16]
+  },
+  "3F006": {
+    "geometry": "1277e5d0fc040630de109424624df2096a6f1a1604bade7be20532e7827e87f9",
+    "ids": ["⿸𠩺水", "⿱⿰未攵厂", "⿰未攵"],
+    "path": "0.0.1",
+    "strokes": [0, 1, 2, 3, 13]
+  },
+  "3F033": {
+    "geometry": "2556f2ba4bee28bbfadbdbd19aec980323f1480d32c4732d482085aa19daf6a9",
+    "ids": ["⿰氵敫", "⿰⿱白方攵"],
+    "path": "1.1",
+    "strokes": [5, 6, 7, 8, 15]
+  },
+  "3F040": {
+    "geometry": "7f8f88a5df6327e96eff3310e75f1081d8c4487b0d6f6a3aebe73b4e9192bdc5",
+    "ids": ["⿰氵𢽠", "⿰𱖔攵"],
+    "path": "1.1",
+    "strokes": [2, 3, 4, 15]
+  },
+  "3F0C3": {
+    "geometry": "377e10299b262cb65d3b231bd87dbf0f7cd64f11429bac23f0df4544ead528b8",
+    "ids": ["⿰氵𢼸", "⿰𡵂攵"],
+    "path": "1.1",
+    "strokes": [5, 6, 7, 8, 15, 16]
+  },
+  "3F11D": {
+    "geometry": "e5ece673b4834b8a9223c39b58f844645b169fefbc0093e3af8d6763a5308610",
+    "ids": ["⿰氵⿲亻丨⿱攴木", "⿲亻丨⿱攴木", "⿱攴木"],
+    "path": "1.2.0",
+    "strokes": [3, 4, 5, 6, 7, 8]
+  },
+  "3F137": {
+    "geometry": "8f33ef46a05e66e6596c6504e0205bc493d6f56a0fdb050b084ff2b4b15a1c5f",
+    "ids": ["⿰氵敝", "⿰㡀攵"],
+    "path": "1.1",
+    "strokes": [1, 2, 3, 4, 15, 16]
+  },
+  "3F160": {
+    "geometry": "ac1ffbdefe410a0438d23b273f58acb91ab391a9b4b0df1861c093a85117ef6e",
+    "ids": ["⿰氵敍", "⿰余攴"],
+    "path": "1.1",
+    "strokes": [3, 4, 5, 6, 7, 8]
+  },
+  "3F1BF": {
+    "geometry": "c994e3340d9ce631b7102afc69aeabfcd928635ff3658870a09d0f8bad4e59c1",
+    "ids": ["⿱雨𢿨", "⿰⿱林⺝攴"],
+    "path": "1.1",
+    "strokes": [5, 6, 7, 8, 23]
+  },
+  "3F1DE": {
+    "geometry": "0af2c221191753668a648e75b82f280860c0fe124a57cc735519c30003812ab9",
+    "ids": ["⿱雨敄", "⿰矛攵"],
+    "path": "1.1",
+    "strokes": [3, 4, 11, 12]
+  },
+  "3F247": {
+    "geometry": "1b929babb8dd441a590d5b9c7d0513ee6d4c738d2f9989943c0f8693af7ab45d",
+    "ids": ["⿰魚㪅", "⿱丙攴"],
+    "path": "1.1",
+    "strokes": [8, 9, 10, 11, 17]
+  },
+  "3F32C": {
+    "geometry": "d1f1ecb2e35dbc80b8550620d720b791b9212adc9843a8d737027c59a870b24b",
+    "ids": ["⿰夫攴"],
+    "path": "1",
+    "strokes": [6, 7, 8, 10, 11],
+    "note": "Ancient form of 扶. Duan explicitly identifies 攴 in the ancient form, as preserved in the Ministry of Education collation.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280556.jpg",
+      "https://www.shuowen.org/view/7816",
+      "https://dict.variants.moe.edu.tw/dictView.jsp?ID=16759&la=0"
+    ]
+  },
+  "3F39D": {
+    "geometry": "fe9fe0abb5b42793435ad88447579c51d25d9fe212aab3340be161beeb37f53d",
+    "ids": ["⿰昜攴"],
+    "path": "1",
+    "strokes": [7, 8, 9, 10, 11, 13],
+    "note": "Ancient form of 揚. Duan explicitly identifies 攴 in the ancient form.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280562.jpg",
+      "https://www.shuowen.org/view/7918"
+    ]
+  },
+  "3F3F6": {
+    "geometry": "ddaa4ca6c83441feb6d499327f6bccbb54f1eba5ddef4aede69fdc9c1954c1b0",
+    "ids": ["⿰番攴"],
+    "path": "1",
+    "strokes": [2, 3, 4, 5, 6, 12],
+    "note": "Ancient form of 播. Moriga’s collation records that Xu Kai’s text explicitly adds 從攴 after 古文播.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280566.jpg",
+      "https://www.shuowen.org/view/7997",
+      "https://www.hmt.u-toyama.ac.jp/kenkyu/kiyo75/moriga75.pdf#page=17"
+    ]
+  },
+  "3F3F8": {
+    "geometry": "836241b8c93fc33e03c805284d24a5b1835d0eed93fbd8dffb3ec5ff0967b844",
+    "ids": ["⿰扌致", "⿰至攵"],
+    "path": "1.1",
+    "strokes": null,
+    "decision": "excluded",
+    "note": "The entry identifies 致 as phonetic. Its seal entry analyzes it with 夊 and 至.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280566.jpg",
+      "https://www.shuowen.org/view/7999",
+      "https://www.shuowen.org/view/3350",
+      "https://dict.variants.moe.edu.tw/dictView.jsp?ID=36731"
+    ]
+  },
+  "3F5A7": {
+    "geometry": "05dbb80d2ad80a87ae66d5f563f49990246e12b8aca5b68134ecaea8e9d6c35d",
+    "ids": ["⿷匚攸", "⿲亻丨攵"],
+    "path": "1.2",
+    "strokes": [1, 2, 3, 4, 5]
+  },
+  "3F5FC": {
+    "geometry": "5f09031f7adf01e7ee09b50ee8514c8b6eff659db448dc0ecd90953bfdd5c2bd",
+    "ids": ["⿱敝弓", "⿰㡀攵"],
+    "path": "0.1",
+    "strokes": [0, 1, 3, 4, 12]
+  },
+  "3F600": {
+    "geometry": "872b7ada6ac42634b986fc7989744b16d693ea53030f3576df72a7ab27944024",
+    "ids": ["⿰弓𢎿", "⿰弓攵"],
+    "path": "1.1",
+    "strokes": [2, 3, 4, 5, 8],
+    "note": "The print places the two-bows-and-fork form among the ancient forms of 弼. Duan explains the 攴 element of the ancient form by striking.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280595.jpg",
+      "https://www.shuowen.org/view/8464"
+    ]
+  },
+  "3F603": {
+    "geometry": "8d47fceecd1955ca69da08f154559c4fea822582a4a6309279bdd92fc992144b",
+    "ids": ["⿱⿰⿱幺㚔攴皿", "⿰⿱幺㚔攴"],
+    "path": "0.1",
+    "strokes": [8, 9, 15, 16]
+  },
+  "3F66F": {
+    "geometry": "dc2a008122e8b874c5551e82bad0759728c63e915b6b8ddfb3c09cbfdcd1873c",
+    "ids": ["⿱𢼄糸", "⿰户攵"],
+    "path": "0.1",
+    "strokes": [5, 6, 7, 8, 9, 10]
+  },
+  "3F6D0": {
+    "geometry": "8d5b1439e0516804aa5825858452f2b82ec1495d6bed995e76253f5fc5247c32",
+    "ids": ["⿰彳𢾰", "⿰⿳山一糸攵"],
+    "path": "1.1",
+    "strokes": [4, 5, 6, 7, 13]
+  },
+  "3F6F5": {
+    "geometry": "d30fc18a0c8f46b4106267f50f627725425621d855873547c211f07a319de097",
+    "ids": ["⿰糹㪅", "⿱丙攴"],
+    "path": "1.1",
+    "strokes": [3, 4, 8, 9, 13]
+  },
+  "3F717": {
+    "geometry": "9df9acc3ab6c5edbba6af0d6e7896caf685a879498654dc9b3d48c2261c2dd69",
+    "ids": ["⿰糹𠊳", "⿰亻㪅", "⿱丙攴"],
+    "path": "1.1.1",
+    "strokes": [7, 8, 9, 10, 15]
+  },
+  "3F728": {
+    "geometry": "434ff94258d9595a99b15217eecd27c9d8aee1499d10fee78e67e79caf6dbfa7",
+    "ids": ["⿰糹致", "⿰至攵"],
+    "path": "1.1",
+    "strokes": null,
+    "decision": "excluded",
+    "note": "The entry identifies 致 as phonetic. Its seal entry analyzes it with 夊 and 至.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280611.jpg",
+      "https://www.shuowen.org/view/8722",
+      "https://www.shuowen.org/view/3350",
+      "https://dict.variants.moe.edu.tw/dictView.jsp?ID=36731"
+    ]
+  },
+  "3F72C": {
+    "geometry": "71370d6809699ec905030b0996fabb767832746bfb31c31088cefa9348cbcfba",
+    "ids": ["⿰糹散", "⿰⿱龷⺝攵"],
+    "path": "1.1",
+    "strokes": [7, 8, 9, 18]
+  },
+  "3F83C": {
+    "geometry": "793ccb86cf865191d1a853006d802e582c33c98365629e3356eea1971b9e8f56",
+    "ids": ["⿱敝黽", "⿰㡀攵"],
+    "path": "0.1",
+    "strokes": [3, 4, 5, 6, 7, 9]
+  },
+  "3F84D": {
+    "geometry": "c229d5452a6e9ae78ab8c1acfab23169cbcad6fe4507a1a1cfaa5a34613d345f",
+    "ids": ["⿱敖黽", "⿰𫠤攵"],
+    "path": "0.1",
+    "strokes": [6, 7, 8, 9]
+  },
+  "3F867": {
+    "geometry": "61655191ac0d24a9c47c107799fdc57d7024ac8dc1c50dde863324908bea5c8b",
+    "ids": ["⿰土敫", "⿰⿱白方攵"],
+    "path": "1.1",
+    "strokes": [7, 8, 9, 10, 11, 15]
+  },
+  "3F8CE": {
+    "geometry": "eb0dfbeca43229624c31c6189fc5f51eab33bbff17feef39ccc2a9b7e90b86d4",
+    "ids": ["⿰土㪅", "⿱丙攴"],
+    "path": "1.1",
+    "strokes": [4, 5, 6, 7, 12]
+  },
+  "3F8D6": {
+    "geometry": "50b1ff9ed277b978838ef8344091e9610add88cdd7e9cc88c41d5a0f35efeb1f",
+    "ids": ["⿰褱攴"],
+    "path": "1",
+    "strokes": [9, 10, 11, 12, 13, 19],
+    "note": "Zhou-script 壞. Xu Xuan’s editorial note identifies this as a duplicate of the entry in the 攴 section.",
+    "sources": [
+      "http://kanji.zinbun.kyoto-u.ac.jp/db-machine/toho/L/A0280633.jpg",
+      "https://www.shuowen.org/view/9073"
+    ]
+  },
+  "3F90F": {
+    "geometry": "628671c992b64dd570ef251a3888ebfd482100283fa4922e1cdab7dcd8cab62d",
+    "ids": ["⿸𠩺里", "⿱⿰未攵厂", "⿰未攵"],
+    "path": "0.0.1",
+    "strokes": [6, 7, 8, 9, 10, 11]
+  },
+  "3F954": {
+    "geometry": "7b17dbb8c14a47d9b9fb040b64799b8bc05fccf4fba12d13a4e2809e2325d7dd",
+    "ids": ["⿱徹力", "⿰彳𰕎", "⿰育攵"],
+    "path": "0.1.1",
+    "strokes": [13, 14, 16, 17, 20]
+  },
+  "3F987": {
+    "geometry": "0f1c88a51c029e40402bb924331fbbe54676200c9a188aa7fac72ddf58e53707",
+    "ids": ["⿱𭣢金", "⿲亻丨攴"],
+    "path": "0.2",
+    "strokes": [2, 3, 4, 5, 6, 7]
+  },
+  "3F9D6": {
+    "geometry": "4497c3fe305a26b6efa9cbf7e8038d1bc8d1f2a95dafca8b04dd6a6d5009e382",
+    "ids": ["⿱敝金", "⿰㡀攵"],
+    "path": "0.1",
+    "strokes": [2, 4, 5, 16]
+  },
+  "3FA19": {
+    "geometry": "a7ae18754cda76de6f501af4ba3074db9384e99e410b05399d321a23d45fcb4a",
+    "ids": ["⿰釒𣀦", "⿰𦎧攴"],
+    "path": "1.1",
+    "strokes": [9, 10, 11, 20, 25]
+  },
+  "3FA48": {
+    "geometry": "81687a5187151fde17883e0b309505a4ceac6464fc7c420235cd14805c29a617",
+    "ids": ["⿰𦎧⿱攴金", "⿱攴金"],
+    "path": "1.0",
+    "strokes": [5, 6, 8, 9, 16]
+  },
+  "3FAFC": {
+    "geometry": "a97f9f17bdf2332c5a405852df61ad01451fc4b30d6cb9539bb67d352e131ab1",
+    "ids": ["⿰車𰕎", "⿰育攵"],
+    "path": "1.1",
+    "strokes": [3, 4, 5, 6, 13]
+  }
+}
