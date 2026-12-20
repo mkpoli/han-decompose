@@ -157,18 +157,40 @@ def _node_label(node: IdsNode, canonical: bool = True) -> str:
     return op + "".join(_node_label(k, canonical=canonical) for k in kids)
 
 
+def _normalize_export_text(expr: str) -> str | None:
+    """Normalize an IDS expression or operand for Schema 2.0 export, or return None if unexportable."""
+    try:
+        toks = tokens(expr)
+    except ValueError:
+        return None
+    out: list[str] = []
+    for tok in toks:
+        if tok in ARITY:
+            out.append(tok)
+            continue
+        try:
+            I.component_of(tok)
+            out.append(tok)
+            continue
+        except ValueError:
+            pass
+        norm, unnamed = name_components(tok)
+        if unnamed is not None:
+            return None
+        try:
+            I.component_of(norm)
+        except ValueError:
+            return None
+        out.append(norm)
+    return "".join(out)
+
+
 def _is_exportable_tree(expr: str, node: IdsNode) -> bool:
-    _, unnamed = name_components(expr)
-    if unnamed is not None:
+    if _normalize_export_text(expr) is None:
         return False
     if isinstance(node, tuple):
         for child in node[1]:
-            child_text, child_unnamed = name_components(_node_label(child, canonical=False))
-            if child_unnamed is not None:
-                return False
-            try:
-                I.component_of(child_text)
-            except ValueError:
+            if _normalize_export_text(_node_label(child, canonical=False)) is None:
                 return False
     return True
 
@@ -521,8 +543,8 @@ def _seal_ref_for(part: str, template_id: str | None, han_to_seal_cp: Mapping[st
     if len(part) == 1:
         return I.component_of(part)
     if part[:1] in I.OPERATORS:
-        norm, unnamed = name_components(part)
-        return I.component("ids", norm if unnamed is None else part)
+        norm = _normalize_export_text(part)
+        return I.component("ids", norm if norm is not None else part)
     return I.component("seal", I.h8(part))
 
 
@@ -855,8 +877,8 @@ def export_han_decompose(
         raw_text = cp_cuts[0].ids
         if not raw_text or raw_text[0] not in I.OPERATORS:
             continue
-        text, unnamed = name_components(raw_text)
-        if unnamed is not None:
+        text = _normalize_export_text(raw_text)
+        if text is None:
             continue
         structure = I.structure_id(text)
         # Split editorial template cuts vs derived recursive cuts cleanly
@@ -867,10 +889,11 @@ def export_han_decompose(
         claimed: set[int] = set()
         valid_reading = True
         for c in sorted(cp_cuts, key=lambda x: x.path):
+            operand = _normalize_export_text(c.raw_part)
+            if operand is None:
+                valid_reading = False
+                break
             try:
-                operand, operand_unnamed = name_components(c.raw_part)
-                if operand_unnamed is not None:
-                    raise ValueError(operand_unnamed)
                 cls_ref = I.component_of(operand)
             except ValueError:
                 valid_reading = False

@@ -307,3 +307,13 @@ def test_export_entity_numbered_and_unexportable_ids_alternatives(
     reading_num = json.loads(shard_num.read_text(encoding="utf-8"))["readings"][0]
     assert reading_num["text"] == "⿲艹&bsp:3;攴"
     assert [c["class"] for c in reading_num["cuts"]] == ["u:8279", "bsp:3", "u:6534"]
+
+    # 4. Ledger (&X-00777;) and IDS-entity (&⿸...;) operands keep their documented x:/ids: kinds.
+    ledger_ids = {"甲": ["⿰&X-00777;攴"]}
+    cuts_ledger = extract_sealie_cuts(glyphs, modern, ledger_ids)
+    export_ledger = tmp_path / "export_ledger"
+    assert export_han_decompose(export_ledger, glyphs, cuts_ledger, modern)["readings"] == 1
+    shard_ledger = next((export_ledger / "cuts" / "sealie@1.4.0").glob("*.json"))
+    reading_ledger = json.loads(shard_ledger.read_text(encoding="utf-8"))["readings"][0]
+    assert reading_ledger["text"] == "⿰&X-00777;攴"
+    assert [c["class"] for c in reading_ledger["cuts"]] == ["x:X-00777", "u:6534"]
