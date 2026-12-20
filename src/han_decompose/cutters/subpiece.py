@@ -197,6 +197,88 @@ def find_notches(
     return [max(cluster, key=lambda n: n.turn) for cluster in clusters]
 
 
+class _EdgeIndex:
+    """Precomputed edge arrays for fast repeated chord/point tests on a single piece."""
+
+    __slots__ = (
+        "edges",
+        "dx",
+        "dy",
+        "bounds",
+        "nh_x0",
+        "nh_y0",
+        "nh_y1",
+        "nh_ymin",
+        "nh_ymax",
+        "nh_slope",
+    )
+
+    def __init__(self, edges: G.Array) -> None:
+        self.edges = edges
+        x0, y0, x1, y1 = edges[:, 0], edges[:, 1], edges[:, 2], edges[:, 3]
+        self.dx = x1 - x0
+        self.dy = y1 - y0
+        self.bounds = (
+            np.minimum(x0, x1),
+            np.maximum(x0, x1),
+            np.minimum(y0, y1),
+            np.maximum(y0, y1),
+        )
+        nh = self.dy != 0.0
+        self.nh_x0 = x0[nh]
+        self.nh_y0 = y0[nh]
+        self.nh_y1 = y1[nh]
+        self.nh_ymin = self.bounds[2][nh]
+        self.nh_ymax = self.bounds[3][nh]
+        self.nh_slope = self.dx[nh] / self.dy[nh]
+
+
+def _point_in_index(x: float, y: float, idx: _EdgeIndex) -> bool:
+    if not len(idx.nh_y0):
+        return False
+    hit = (idx.nh_y0 > y) != (idx.nh_y1 > y)
+    if not hit.any():
+        return False
+    xh = idx.nh_x0[hit] + idx.nh_slope[hit] * (y - idx.nh_y0[hit])
+    return bool(int(np.count_nonzero(xh > x)) & 1)
+
+
+def _points_in_index(xs: G.Array, ys: G.Array, idx: _EdgeIndex) -> np.ndarray:
+    n = len(xs)
+    if not len(idx.nh_y0) or not n:
+        return np.zeros(n, dtype=np.bool_)
+    y_lo = float(ys.min())
+    y_hi = float(ys.max())
+    span = (idx.nh_ymax >= y_lo) & (idx.nh_ymin <= y_hi)
+    if not span.any():
+        return np.zeros(n, dtype=np.bool_)
+    sx0 = idx.nh_x0[span]
+    sy0 = idx.nh_y0[span]
+    sy1 = idx.nh_y1[span]
+    sslope = idx.nh_slope[span]
+    yv = ys[:, None]
+    hit = (sy0 > yv) != (sy1 > yv)
+    xh = sx0 + sslope * (yv - sy0)
+    counts = np.count_nonzero(hit & (xh > xs[:, None]), axis=1)
+    return np.asarray(counts & 1, dtype=np.bool_)
+
+
+def _chord_inside_index(
+    p0: tuple[float, float],
+    p1: tuple[float, float],
+    idx: _EdgeIndex,
+    samples: int = 9,
+) -> bool:
+    if not _point_in_index(0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1]), idx):
+        return False
+    if _chord_crosses_edges(p0, p1, idx.edges, edge_dx=idx.dx, edge_dy=idx.dy, edge_bounds=idx.bounds):
+        return False
+    ts = _CHORD_TS if samples == 9 else np.linspace(0.1, 0.9, samples)
+    xs = p0[0] + (p1[0] - p0[0]) * ts
+    ys = p0[1] + (p1[1] - p0[1]) * ts
+    return bool(np.all(_points_in_index(xs, ys, idx)))
+
+
 def _point_in_edges(x: float, y: float, edges: G.Array) -> bool:
     """Scalar even-odd point-in-polygon test against `(M, 4)` flattened edges."""
     if not len(edges):
@@ -379,14 +461,7 @@ def candidate_necks(
     edges = G.edges_from_rings(rings)
     if not len(edges):
         return []
-    edge_dx = edges[:, 2] - edges[:, 0]
-    edge_dy = edges[:, 3] - edges[:, 1]
-    edge_bounds = (
-        np.minimum(edges[:, 0], edges[:, 2]),
-        np.maximum(edges[:, 0], edges[:, 2]),
-        np.minimum(edges[:, 1], edges[:, 3]),
-        np.maximum(edges[:, 1], edges[:, 3]),
-    )
+    edge_index = _EdgeIndex(edges)
 
     # Pick outer ring(s): the ring with largest absolute area is the piece's outer boundary.
     ring_arrays = [_ring_array(r) for r in rings]
@@ -403,6 +478,10 @@ def candidate_necks(
     outer_ex = outer_nxt[:, 0] - outer[:, 0]
     outer_ey = outer_nxt[:, 1] - outer[:, 1]
     outer_seg_lens = np.hypot(outer_ex, outer_ey)
+    outer_xmin = np.minimum(outer[:, 0], outer_nxt[:, 0])
+    outer_xmax = np.maximum(outer[:, 0], outer_nxt[:, 0])
+    outer_ymin = np.minimum(outer[:, 1], outer_nxt[:, 1])
+    outer_ymax = np.maximum(outer[:, 1], outer_nxt[:, 1])
 
     raw: list[Neck] = []
     # 1. Notch-to-notch pairs on the outer boundary.
@@ -422,46 +501,57 @@ def candidate_necks(
             align_j = -(nj.bisector[0] * ux + nj.bisector[1] * uy)
             if align_i < 0.05 or align_j < 0.05:
                 continue
-            if not _chord_inside_piece(
-                ni.point, nj.point, edges, edge_dx=edge_dx, edge_dy=edge_dy, edge_bounds=edge_bounds
-            ):
+            if not _chord_inside_index(ni.point, nj.point, edge_index):
                 continue
             score = dist / (0.65 + 0.35 * 0.5 * (align_i + align_j))
             raw.append(Neck(ni.point, nj.point, dist, score))
 
     # 2. Single-notch to opposite-wall chords for T-junctions.
-    fan_angles = (0.0, -12.0, 12.0, -24.0, 24.0, -35.0, 35.0)
+    fan_angles = tuple(
+        (math.cos(math.radians(deg)), math.sin(math.radians(deg)), max(0.5, math.cos(math.radians(deg))))
+        for deg in (0.0, -12.0, 12.0, -24.0, 24.0, -35.0, 35.0)
+    )
     for ni in notches:
         if ni.turn < MIN_RAY_TURN:
             continue
+        ox, oy = ni.point
+        near = (
+            (outer_xmax >= ox - max_length)
+            & (outer_xmin <= ox + max_length)
+            & (outer_ymax >= oy - max_length)
+            & (outer_ymin <= oy + max_length)
+        )
+        if not near.any():
+            continue
+        near_pts = outer[near]
+        near_ex = outer_ex[near]
+        near_ey = outer_ey[near]
+        near_lens = outer_seg_lens[near]
+        near_cum = cum[near]
         bx, by = ni.bisector
         best_hit: Neck | None = None
-        for deg in fan_angles:
-            rad = math.radians(deg)
-            c, s = math.cos(rad), math.sin(rad)
+        for c, s, cos_w in fan_angles:
             rx, ry = bx * c - by * s, bx * s + by * c
             hit = _ray_hit_ring(
                 ni.point,
                 (rx, ry),
-                outer,
-                cum,
+                near_pts,
+                near_cum,
                 perim,
                 ni.arc,
                 max_length,
                 min_arc,
-                ex=outer_ex,
-                ey=outer_ey,
-                seg_lens=outer_seg_lens,
+                ex=near_ex,
+                ey=near_ey,
+                seg_lens=near_lens,
             )
             if hit is None:
                 continue
             pt, dist = hit
-            if not _chord_inside_piece(
-                ni.point, pt, edges, edge_dx=edge_dx, edge_dy=edge_dy, edge_bounds=edge_bounds
-            ):
+            if not _chord_inside_index(ni.point, pt, edge_index):
                 continue
             # Slight penalty vs true notch-to-notch pairs so double-notch necks rank first.
-            score = (dist * 1.15) / max(0.5, math.cos(rad))
+            score = (dist * 1.15) / cos_w
             if best_hit is None or score < best_hit.score:
                 best_hit = Neck(ni.point, pt, dist, score)
         if best_hit is not None:

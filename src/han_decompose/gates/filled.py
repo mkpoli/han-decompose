@@ -17,6 +17,19 @@ SIDE = 64
 SUB = 2
 #: Segments per curve when a shape is flattened for the grid.
 STEPS = 16
+_QUAD_BASIS = tuple(
+    ((1.0 - step / STEPS) ** 2, 2.0 * (1.0 - step / STEPS) * (step / STEPS), (step / STEPS) ** 2)
+    for step in range(1, STEPS + 1)
+)
+_CUBIC_BASIS = tuple(
+    (
+        (1.0 - step / STEPS) ** 3,
+        3.0 * ((1.0 - step / STEPS) ** 2) * (step / STEPS),
+        3.0 * (1.0 - step / STEPS) * ((step / STEPS) ** 2),
+        (step / STEPS) ** 3,
+    )
+    for step in range(1, STEPS + 1)
+)
 
 
 def rings(commands: list[list[G.Command]]) -> list[G.Array]:
@@ -24,30 +37,27 @@ def rings(commands: list[list[G.Command]]) -> list[G.Array]:
     out: list[G.Array] = []
     for contour in commands:
         points: list[tuple[float, float]] = []
+        append = points.append
         current = (0.0, 0.0)
         for command in contour:
             op = command[0]
             if op in ("M", "L"):
                 current = (command[1], command[2])
-                points.append(current)
+                append(current)
             elif op == "Q":
                 cx, cy, x, y = command[1:5]
                 x0, y0 = current
-                for step in range(1, STEPS + 1):
-                    t = step / STEPS
-                    u = 1 - t
-                    points.append((u * u * x0 + 2 * u * t * cx + t * t * x, u * u * y0 + 2 * u * t * cy + t * t * y))
+                for b0, b1, b2 in _QUAD_BASIS:
+                    append((b0 * x0 + b1 * cx + b2 * x, b0 * y0 + b1 * cy + b2 * y))
                 current = (x, y)
             elif op == "C":
                 c1x, c1y, c2x, c2y, x, y = command[1:7]
                 x0, y0 = current
-                for step in range(1, STEPS + 1):
-                    t = step / STEPS
-                    u = 1 - t
-                    points.append((
-                        u**3 * x0 + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t**3 * x,
-                        u**3 * y0 + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t**3 * y,
-                    ))  # fmt: skip
+                for b0, b1, b2, b3 in _CUBIC_BASIS:
+                    append((
+                        b0 * x0 + b1 * c1x + b2 * c2x + b3 * x,
+                        b0 * y0 + b1 * c1y + b2 * c2y + b3 * y,
+                    ))
                 current = (x, y)
             elif op == "Z":
                 if points and points[0] != points[-1]:
