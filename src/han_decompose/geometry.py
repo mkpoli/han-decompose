@@ -57,9 +57,22 @@ def filled(contour: Any) -> Path:
 
 def inside(small: Path, large: Path) -> bool:
     """Whether one shape lies within another: their common ink is the whole of the smaller."""
+    sb = small.bounds
+    lb = large.bounds
+    if sb is None or lb is None:
+        return False
+    ow = min(sb[2], lb[2]) - max(sb[0], lb[0])
+    oh = min(sb[3], lb[3]) - max(sb[1], lb[1])
+    if ow <= 0.0 or oh <= 0.0:
+        return False
+    small_area = abs(small.area)
+    if small_area == 0.0:
+        return True
+    if ow * oh < 0.98 * small_area - 1e-6 or abs(large.area) < 0.98 * small_area - 1e-6:
+        return False
     common = pathops.op(small, large, pathops.PathOp.INTERSECTION)
     common.simplify()
-    return bool(abs(common.area) >= 0.98 * abs(small.area))
+    return bool(abs(common.area) >= 0.98 * small_area)
 
 
 def box_of(paths: Sequence[Path]) -> Box:
@@ -164,10 +177,51 @@ def rings_of(path: Path) -> list[list[tuple[float, float]]]:
     for segments in segments_of(path):
         here = segments[-1][1][-1]
         ring = [here]
+        append = ring.append
         for op, points in segments:
             if op == "L":
                 here = points[0]
-                ring.append(here)
+                append(here)
+            elif len(points) == 2:
+                x0, y0 = here
+                x1, y1 = points[0]
+                x2, y2 = points[1]
+                length = abs(x1 - x0) + abs(y1 - y0) + abs(x2 - x1) + abs(y2 - y1)
+                steps = max(2, int(length / FLATTEN) + 1)
+                inv = 1.0 / steps
+                for step in range(1, steps):
+                    t = step * inv
+                    u = 1.0 - t
+                    uu = u * u
+                    ut2 = 2.0 * u * t
+                    tt = t * t
+                    append((uu * x0 + ut2 * x1 + tt * x2, uu * y0 + ut2 * y1 + tt * y2))
+                here = (x2, y2)
+                append(here)
+            elif len(points) == 3:
+                x0, y0 = here
+                x1, y1 = points[0]
+                x2, y2 = points[1]
+                x3, y3 = points[2]
+                length = (
+                    abs(x1 - x0) + abs(y1 - y0)
+                    + abs(x2 - x1) + abs(y2 - y1)
+                    + abs(x3 - x2) + abs(y3 - y2)
+                )
+                steps = max(2, int(length / FLATTEN) + 1)
+                inv = 1.0 / steps
+                for step in range(1, steps):
+                    t = step * inv
+                    u = 1.0 - t
+                    u2 = u * u
+                    t2 = t * t
+                    b0 = u2 * u
+                    b1 = 3.0 * u2 * t
+                    b2 = 3.0 * u * t2
+                    b3 = t2 * t
+                    append((b0 * x0 + b1 * x1 + b2 * x2 + b3 * x3, b0 * y0 + b1 * y1 + b2 * y2 + b3 * y3))
+                here = (x3, y3)
+                append(here)
             else:
                 control = [here, *points]
                 length = sum(
@@ -186,21 +240,26 @@ def rings_of(path: Path) -> list[list[tuple[float, float]]]:
                             )
                             for i in range(len(working) - 1)
                         ]
-                    ring.append(working[0])
+                    append(working[0])
                 here = points[-1]
         if len(ring) > 3:
             rings.append(ring)
     return rings
 
 
-def edges_of(path: Path) -> Array:
-    """The flattened shape as an array of edges, one row `x0, y0, x1, y1` each."""
+def edges_from_rings(rings: Sequence[Sequence[tuple[float, float]]]) -> Array:
+    """Flattened `(M, 4)` edge array built directly from already-flattened `rings`."""
     rows = [
         (ring[index][0], ring[index][1], ring[index + 1][0], ring[index + 1][1])
-        for ring in rings_of(path)
+        for ring in rings
         for index in range(len(ring) - 1)
     ]
     return np.asarray(rows, dtype=np.float64).reshape(-1, 4)
+
+
+def edges_of(path: Path) -> Array:
+    """The flattened shape as an array of edges, one row `x0, y0, x1, y1` each."""
+    return edges_from_rings(rings_of(path))
 
 
 def scaled(paths: Sequence[Path], box: Box) -> list[Path]:
