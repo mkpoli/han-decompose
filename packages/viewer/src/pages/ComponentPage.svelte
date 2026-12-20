@@ -1,24 +1,50 @@
 <script lang="ts">
-  import { referenceGlyph, relationIndex } from "../lib/components.ts";
-  import { chainFonts, fontOf, forms, library, resolveCut, type Release } from "../lib/data.ts";
+  import { referenceGlyph, relationIndex, type Relation } from "../lib/components.ts";
+  import { chainFonts, fontOf, forms, library, resolveCut, type Drawn, type Release, type ResolvedCut } from "../lib/data.ts";
+  import type { FormEntry } from "../lib/format1";
   import { n, t, tx } from "../lib/i18n.svelte.ts";
   import { componentText, refSelector } from "../lib/ids.ts";
   import { charHref, routeHref } from "../lib/router.ts";
+  import { buildStandaloneSvg, downloadSvg } from "../lib/svg.ts";
   import ComponentLabel from "../ui/ComponentLabel.svelte";
+  import CopySvgButton from "../ui/CopySvgButton.svelte";
   import CutTile from "../ui/CutTile.svelte";
+  import Glyph from "../ui/Glyph.svelte";
   import GlyphSvg from "../ui/GlyphSvg.svelte";
   import Help from "../ui/Help.svelte";
   import Icon from "../ui/Icon.svelte";
   import LibrarySection from "../ui/LibrarySection.svelte";
   import Loading from "../ui/Loading.svelte";
   import ReleaseGate from "../ui/ReleaseGate.svelte";
-  import Glyph from "../ui/Glyph.svelte";
 
   let { ref }: { ref: string } = $props();
 
-  async function load(rel: Release) {
+  interface ChosenEntry {
+    key: string;
+    chain: string;
+    style: string | null;
+    form: FormEntry;
+    resolved: ResolvedCut | null;
+  }
+
+  interface LibraryEntry {
+    key: string;
+    label: string;
+    byPlace: Record<string, string[]>;
+  }
+
+  let loadedLibraries = $state<Record<string, LibraryEntry[]>>({});
+  let loadingChain = $state<Record<string, boolean>>({});
+  let relations = $state.raw<Relation[] | null>(null);
+
+  /** Fast initial load: only `forms/*.json.gz` (~20 KB total) and the reference glyph. */
+  async function loadFast(rel: Release): Promise<{ chosen: ChosenEntry[]; reference: Drawn | null; chains: string[] }> {
     const chains = chainFonts(rel).map((c) => c.chain);
-    const [chosenLists, libraryLists, relations, reference] = await Promise.all([
+    // Start relations in background without blocking forms/reference.
+    void relationIndex(rel).then((idx) => {
+      relations = idx.get(ref) ?? [];
+    });
+    const [chosenLists, reference] = await Promise.all([
       Promise.all(
         chains.map(async (chain) => {
           const file = await forms(chain);
@@ -39,29 +65,37 @@
           return form ? [{ key: chain, chain, style: null as string | null, form, resolved: await resolveCut(form.cut) }] : [];
         }),
       ),
-      Promise.all(
-        chains.map(async (chain) => {
-          const [formFile, file] = await Promise.all([forms(chain), library(chain)]);
-          const formStyleCount = Object.keys(formFile?.styles?.[ref] ?? {}).length;
-          const perStyle = file?.byStyle?.[ref];
-          if (perStyle && Object.keys(perStyle).length > 0) {
-            const entries = Object.entries(perStyle)
-              .sort(([a], [b]) => (a === ref ? -1 : b === ref ? 1 : a.localeCompare(b)))
-              .filter(([, byPlace]) => Object.keys(byPlace).length > 0);
-            return entries.map(([style, byPlace]) => ({
-              key: `${chain}|${style}`,
-              label: entries.length > 1 || style !== ref || formStyleCount > 1 ? `${chain} · ${componentText(style)}` : chain,
-              byPlace,
-            }));
-          }
-          const byPlace = file?.library[ref] ?? {};
-          return Object.keys(byPlace).length ? [{ key: chain, label: chain, byPlace }] : [];
-        }),
-      ),
-      relationIndex(rel).then((index) => index.get(ref) ?? []),
       referenceGlyph(rel, ref),
     ]);
-    return { chosen: chosenLists.flat(), libraries: libraryLists.flat(), relations, reference };
+    return { chosen: chosenLists.flat(), reference, chains };
+  }
+
+  /** On-demand load of the multi-MB `library/<chain>.json.gz` file for one chain. */
+  async function loadChainLibrary(chain: string): Promise<void> {
+    if (loadingChain[chain] || loadedLibraries[chain]) return;
+    loadingChain = { ...loadingChain, [chain]: true };
+    try {
+      const [formFile, file] = await Promise.all([forms(chain), library(chain)]);
+      const formStyleCount = Object.keys(formFile?.styles?.[ref] ?? {}).length;
+      const perStyle = file?.byStyle?.[ref];
+      let entries: LibraryEntry[] = [];
+      if (perStyle && Object.keys(perStyle).length > 0) {
+        const sorted = Object.entries(perStyle)
+          .sort(([a], [b]) => (a === ref ? -1 : b === ref ? 1 : a.localeCompare(b)))
+          .filter(([, byPlace]) => Object.keys(byPlace).length > 0);
+        entries = sorted.map(([style, byPlace]) => ({
+          key: `${chain}|${style}`,
+          label: sorted.length > 1 || style !== ref || formStyleCount > 1 ? `${chain} · ${componentText(style)}` : chain,
+          byPlace,
+        }));
+      } else {
+        const byPlace = file?.library[ref] ?? {};
+        if (Object.keys(byPlace).length) entries = [{ key: chain, label: chain, byPlace }];
+      }
+      loadedLibraries = { ...loadedLibraries, [chain]: entries };
+    } finally {
+      loadingChain = { ...loadingChain, [chain]: false };
+    }
   }
 
   const selector = $derived(refSelector(ref));
@@ -81,24 +115,11 @@
 
 <ReleaseGate>
   {#snippet children(rel)}
-    {#await load(rel)}
+    {#await loadFast(rel)}
       <Loading />
     {:then data}
-      {#if !data.chosen.length && !data.libraries.length && !data.relations.length && !data.reference}
+      {#if !data.chosen.length && !data.reference && relations !== null && !relations.length}
         <div class="empty-note">{t("component.none")}</div>
-      {/if}
-
-      {#if data.reference}
-        <section class="section">
-          <h2>{t("component.reference")}</h2>
-          <div class="ref">
-            <div class="plain"><GlyphSvg glyph={data.reference.glyph} label={componentText(ref)} /></div>
-            <div class="stack">
-              <a href={routeHref({ name: "font", id: data.reference.font })}>{fontOf(rel, data.reference.font)?.name ?? data.reference.font}</a>
-              <span class="mono muted">{data.reference.selector}</span>
-            </div>
-          </div>
-        </section>
       {/if}
 
       {#if data.chosen.length}
@@ -106,35 +127,98 @@
           <h2>{t("component.forms")}</h2>
           <div class="forms">
             {#each data.chosen as { key, chain, style, form, resolved } (key)}
-              {#if form}
-                <div class="ui-card form">
-                  <div class="row">
-                    <h3>{chain}</h3>
-                    {#if style}<span class="ui-chip"><ComponentLabel ref={style} plain /></span>{/if}
-                    <span class="ui-chip" data-variant="accent">{t(`basis.${form.basis}`)}</span>
-                  </div>
-                  {#if resolved}<div class="alone"><CutTile {resolved} alone caption={false} /></div>{/if}
-                  <dl class="facts">
-                    {#if form.hosts !== undefined}<dt>{t("component.hosts")}</dt><dd class="num">{n(form.hosts)}</dd>{/if}
-                    {#if resolved}<dt>{t("component.host")}</dt><dd><a href={charHref(resolved.selector, resolved.font)}><Glyph selector={resolved.selector} /> <span class="mono">{resolved.selector}</span></a></dd>{/if}
-                  </dl>
+              <div class="ui-card form">
+                <div class="row">
+                  <h3>{chain}</h3>
+                  {#if style}<span class="ui-chip"><ComponentLabel ref={style} plain /></span>{/if}
+                  <span class="ui-chip" data-variant="accent">{t(`basis.${form.basis}`)}</span>
                 </div>
-              {/if}
+                {#if resolved}<div class="alone"><CutTile {resolved} alone caption={false} /></div>{/if}
+                <dl class="facts">
+                  {#if form.hosts !== undefined}<dt>{t("component.hosts")}</dt><dd class="num">{n(form.hosts)}</dd>{/if}
+                  {#if resolved}<dt>{t("component.host")}</dt><dd><a href={charHref(resolved.selector, resolved.font)}><Glyph selector={resolved.selector} /> <span class="mono">{resolved.selector}</span></a></dd>{/if}
+                </dl>
+                {#if resolved?.glyph}
+                  {@const glyph = resolved.glyph}
+                  {@const cut = resolved.cut}
+                  <div class="actions">
+                    <CopySvgButton
+                      label={t("action.copySvg")}
+                      text={() => buildStandaloneSvg({ glyph, contours: cut.contours, outline: cut.outline, box: cut.box, crop: true })}
+                    />
+                    <button
+                      type="button"
+                      class="ui-button"
+                      aria-label={t("action.downloadSvg")}
+                      title={t("action.downloadSvg")}
+                      onclick={() => downloadSvg(buildStandaloneSvg({ glyph, contours: cut.contours, outline: cut.outline, box: cut.box, crop: true }), `${ref.replace(/[:/]/g, "-")}-${chain}`)}
+                    >
+                      <Icon name="download" size={15} />
+                    </button>
+                  </div>
+                {/if}
+              </div>
             {/each}
           </div>
         </section>
       {/if}
 
-      {#if data.libraries.length}
+      {#if data.reference}
+        {@const refGlyph = data.reference.glyph}
         <section class="section">
-          <h2>{t("component.library")}</h2>
-          {#each data.libraries as { key, label, byPlace } (key)}
-            <LibrarySection chain={label} {byPlace} />
+          <h2>{t("component.reference")}</h2>
+          <div class="ref">
+            <div class="plain"><GlyphSvg glyph={refGlyph} label={componentText(ref)} /></div>
+            <div class="stack">
+              <a href={routeHref({ name: "font", id: data.reference.font })}>{fontOf(rel, data.reference.font)?.name ?? data.reference.font}</a>
+              <span class="mono muted">{data.reference.selector}</span>
+              <div class="actions">
+                <CopySvgButton label={t("action.copySvg")} text={() => buildStandaloneSvg({ glyph: refGlyph, crop: false })} />
+                <button
+                  type="button"
+                  class="ui-button"
+                  aria-label={t("action.downloadSvg")}
+                  title={t("action.downloadSvg")}
+                  onclick={() => downloadSvg(buildStandaloneSvg({ glyph: refGlyph, crop: false }), `${ref.replace(/[:/]/g, "-")}-ref`)}
+                >
+                  <Icon name="download" size={15} />
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      {/if}
+
+      {#if data.chains.length}
+        <section class="section">
+          <div class="section-head">
+            <h2>{t("component.library")}</h2>
+            <div class="row">
+              {#each data.chains as chain (chain)}
+                {#if !loadedLibraries[chain]}
+                  <button type="button" class="ui-button" aria-busy={loadingChain[chain]} disabled={loadingChain[chain]} onclick={() => void loadChainLibrary(chain)}>
+                    <Icon name="layers" size={15} />
+                    {t("component.loadLibrary", { chain })}
+                  </button>
+                {/if}
+              {/each}
+            </div>
+          </div>
+          {#each data.chains as chain (chain)}
+            {#if loadingChain[chain]}
+              <Loading />
+            {:else if loadedLibraries[chain]}
+              {#each loadedLibraries[chain] as { key, label, byPlace } (key)}
+                <LibrarySection chain={label} {byPlace} />
+              {:else}
+                <p class="muted">{t("component.noLibraryForChain", { chain })}</p>
+              {/each}
+            {/if}
           {/each}
         </section>
       {/if}
 
-      {#if data.relations.length}
+      {#if relations && relations.length}
         <section class="section">
           <h2>{t("component.equivalents")}</h2>
           <div class="scroll-x">
@@ -143,7 +227,7 @@
                 <tr><th>{t("relation.relation")}</th><th>{t("relation.other")}</th><th>{t("relation.basis")}</th><th>{t("relation.tier")}</th><th>{t("count.source")}</th></tr>
               </thead>
               <tbody>
-                {#each data.relations as r (r.source + r.component + r.target)}
+                {#each relations as r (r.source + r.component + r.target)}
                   {@const other = r.component === ref ? r.target : r.component}
                   <tr>
                     <td data-label={t("relation.relation")}>{tx(`relation.${r.relation}`)}</td>
@@ -182,11 +266,11 @@
   .stack {
     display: flex;
     flex-direction: column;
-    gap: var(--ui-space-2xs);
+    gap: var(--ui-space-xs);
   }
   .forms {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
     gap: var(--ui-space-xl);
   }
   .form {
@@ -209,6 +293,12 @@
   }
   .facts dd {
     margin: 0;
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-xs);
+    margin-block-start: auto;
   }
   .basis {
     max-inline-size: 60ch;

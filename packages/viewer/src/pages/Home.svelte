@@ -1,86 +1,184 @@
 <script lang="ts">
-  import { knownComponents } from "../lib/components.ts";
-  import { type Release } from "../lib/data.ts";
+  import { chainComponents, type ComponentCard, type ComponentKind } from "../lib/components.ts";
+  import { chainFonts, release, type Release } from "../lib/data.ts";
   import { n, t } from "../lib/i18n.svelte.ts";
-  import { go } from "../lib/nav.svelte.ts";
   import { routeHref } from "../lib/router.ts";
-  import { search, type Hit } from "../lib/search.ts";
-  import { chainFonts } from "../lib/data.ts";
-  import ComponentLabel from "../ui/ComponentLabel.svelte";
-  import Glyph from "../ui/Glyph.svelte";
+  import ComponentTile from "../ui/ComponentTile.svelte";
+  import Loading from "../ui/Loading.svelte";
+  import MenuSelect from "../ui/MenuSelect.svelte";
   import ReleaseGate from "../ui/ReleaseGate.svelte";
-  import TextField from "../ui/controls/TextField.svelte";
+  import Segmented from "../ui/controls/Segmented.svelte";
 
-  let query = $state("");
-  let components = $state<ReadonlySet<string>>(new Set());
-  let loaded = false;
+  const PAGE = 48;
+  type Sort = "hosts" | "ref";
 
-  function load(rel: Release): void {
-    if (loaded) return;
-    loaded = true;
-    void knownComponents(rel).then((set) => (components = set));
+  let selectedChain = $state("");
+  let kind = $state<"all" | ComponentKind>("all");
+  let basis = $state("all");
+  let sort = $state<Sort>("hosts");
+  let filter = $state("");
+  let shown = $state(PAGE);
+
+  let items = $state.raw<ComponentCard[]>([]);
+  let loadingChain = $state(true);
+  let loadedChain = "";
+  let currentRel = $state<Release | null>(null);
+
+  $effect(() => {
+    void release().then((r) => {
+      currentRel = r;
+    });
+  });
+
+  function activeChainOf(rel: Release): string {
+    const chains = chainFonts(rel).map((c) => c.chain);
+    return selectedChain && chains.includes(selectedChain) ? selectedChain : (chains[0] ?? "");
   }
 
-  const href = (hit: Hit): string =>
-    hit.kind === "char" ? routeHref({ name: "char", id: hit.id }) : hit.kind === "component" ? routeHref({ name: "component", ref: hit.ref }) : routeHref({ name: "font", id: hit.id });
+  $effect(() => {
+    if (!currentRel) return;
+    const chain = activeChainOf(currentRel);
+    if (!chain || chain === loadedChain) return;
+    loadedChain = chain;
+    loadingChain = true;
+    shown = PAGE;
+    void chainComponents(chain).then((list) => {
+      if (loadedChain === chain) {
+        items = list;
+        loadingChain = false;
+      }
+    });
+  });
 
-  function totals(rel: Release): { readings: number; cuts: number; skipped: number } {
+  const bases = $derived([...new Set(items.map((i) => i.form.basis))].sort());
+  const kinds = $derived([...new Set(items.map((i) => i.kind))]);
+
+  const filtered = $derived.by(() => {
+    const q = filter.trim().toLowerCase();
+    const out = items.filter((item) => {
+      if (kind !== "all" && item.kind !== kind) return false;
+      if (basis !== "all" && item.form.basis !== basis) return false;
+      if (q && !item.text.toLowerCase().includes(q) && !item.ref.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    if (sort === "hosts") {
+      return [...out].sort((a, b) => (b.form.hosts ?? -1) - (a.form.hosts ?? -1) || a.ref.localeCompare(b.ref));
+    }
+    return [...out].sort((a, b) => a.ref.localeCompare(b.ref));
+  });
+
+  function totals(rel: Release): { readings: number; cuts: number } {
     let readings = 0;
     let cuts = 0;
-    let skipped = 0;
     for (const sources of Object.values(rel.manifest.counts))
       for (const c of Object.values(sources)) {
         readings += c.readings ?? 0;
-        skipped += c.skipped ?? 0;
         cuts += Object.values(c.cuts ?? {}).reduce((a, b) => a + (b ?? 0), 0);
       }
-    return { readings, cuts, skipped };
+    return { readings, cuts };
   }
 </script>
 
 <ReleaseGate>
   {#snippet children(rel)}
-    {@const hits = search(query, { fonts: rel.fonts.fonts, components })}
+    {@const chains = chainFonts(rel)}
+    {@const activeChain = activeChainOf(rel)}
     {@const sum = totals(rel)}
-    <section class="section find">
-      <form
-        onsubmit={(event) => {
-          event.preventDefault();
-          const first = hits[0];
-          if (first) go(href(first));
-        }}
-      >
-        <TextField label={t("home.search")} type="search" bind:value={query} placeholder={t("home.placeholder")} autocomplete="off" spellcheck={false} oninput={() => load(rel)} />
-      </form>
-      {#if query.trim()}
-        <ul class="ui-list hits" aria-label={t("home.results")}>
-          {#each hits as hit (hit.kind + (hit.kind === "char" ? hit.id : hit.kind === "component" ? hit.ref : hit.id))}
-            <li>
-              <a class="ui-list-row" data-interactive href={href(hit)}>
-                <span class="ui-chip">{t(`kind.${hit.kind}`)}</span>
-                {#if hit.kind === "char"}
-                  <span class="big"><Glyph selector={hit.id} text={hit.text} /></span>
-                  <span class="mono muted">{hit.id}</span>
-                {:else if hit.kind === "component"}
-                  <span class="big"><ComponentLabel ref={hit.ref} text={hit.text} plain /></span>
-                  <span class="mono muted">{hit.ref}</span>
-                {:else}
-                  <span>{hit.name}</span>
-                  <span class="mono muted">{hit.id}</span>
-                {/if}
-              </a>
-            </li>
-          {:else}
-            <li class="ui-empty">{t("home.none")}</li>
+
+    <section class="section">
+      <div class="library-head">
+        <div class="title-row">
+          <h1>{t("nav.library")}</h1>
+          <span class="ui-chip num">{n(filtered.length)}</span>
+        </div>
+        <div class="toolbar">
+          {#if chains.length > 1}
+            <Segmented
+              label={t("home.chains")}
+              value={activeChain}
+              options={chains.map(({ chain }) => ({ value: chain, label: chain }))}
+              onchange={(v) => {
+                selectedChain = v;
+                shown = PAGE;
+              }}
+            />
+          {/if}
+          {#if kinds.length > 1}
+            <MenuSelect
+              label={t("filter.kind")}
+              value={kind}
+              options={[
+                { value: "all", label: t("filter.all") },
+                ...kinds.map((k) => ({ value: k, label: t(`compKind.${k}`) })),
+              ]}
+              onchange={(v) => {
+                kind = v as "all" | ComponentKind;
+                shown = PAGE;
+              }}
+            />
+          {/if}
+          {#if bases.length > 1}
+            <MenuSelect
+              label={t("filter.basis")}
+              value={basis}
+              options={[
+                { value: "all", label: t("filter.all") },
+                ...bases.map((b) => ({ value: b, label: t(`basis.${b}`) })),
+              ]}
+              onchange={(v) => {
+                basis = v;
+                shown = PAGE;
+              }}
+            />
+          {/if}
+          <Segmented
+            label={t("library.sort")}
+            value={sort}
+            options={[
+              { value: "hosts", label: t("component.hosts") },
+              { value: "ref", label: t("filter.ref") },
+            ]}
+            onchange={(v) => {
+              sort = v as Sort;
+            }}
+          />
+          <input
+            class="ui-input filter-input"
+            type="search"
+            bind:value={filter}
+            placeholder={t("library.filterPlaceholder")}
+            aria-label={t("library.filterPlaceholder")}
+            autocomplete="off"
+            spellcheck={false}
+            oninput={() => (shown = PAGE)}
+          />
+        </div>
+      </div>
+
+      {#if loadingChain && !items.length}
+        <Loading />
+      {:else if !filtered.length}
+        <div class="empty-note">{t("home.none")}</div>
+      {:else}
+        <div class="grid">
+          {#each filtered.slice(0, shown) as item, i (activeChain + "|" + item.ref)}
+            <ComponentTile {item} eager={i < 12} />
           {/each}
-        </ul>
+        </div>
+        {#if shown < filtered.length}
+          <div class="row more">
+            <button type="button" class="ui-button" onclick={() => (shown += PAGE)}>
+              {t("library.more", { count: Math.min(PAGE, filtered.length - shown) })}
+            </button>
+          </div>
+        {/if}
       {/if}
     </section>
 
     <section class="section">
       <h2>{t("home.chains")}</h2>
       <div class="chains">
-        {#each chainFonts(rel) as { chain, fonts } (chain)}
+        {#each chains as { chain, fonts } (chain)}
           <div class="ui-card chain">
             <h3>{chain}</h3>
             <ol class="ui-list">
@@ -103,30 +201,38 @@
       <h2>{t("home.release")}</h2>
       <dl class="stats">
         <div class="stat"><dt>{t("home.name")}</dt><dd class="mono">{rel.manifest.release}</dd></div>
-        <div class="stat"><dt>{t("home.tool")}</dt><dd class="mono tool">{rel.manifest.tool.name} {rel.manifest.tool.version}</dd></div>
         <div class="stat"><dt>{t("home.fonts")}</dt><dd class="num">{n(rel.fonts.fonts.length)}</dd></div>
         <div class="stat"><dt>{t("home.sources")}</dt><dd class="num">{n(rel.sources.sources.length)}</dd></div>
         <div class="stat"><dt>{t("count.readings")}</dt><dd class="num">{n(sum.readings)}</dd></div>
         <div class="stat"><dt>{t("count.cuts")}</dt><dd class="num">{n(sum.cuts)}</dd></div>
-        <div class="stat"><dt>{t("count.skipped")}</dt><dd class="num">{n(sum.skipped)}</dd></div>
       </dl>
     </section>
   {/snippet}
 </ReleaseGate>
 
 <style>
-  .find {
-    max-inline-size: 720px;
+  .library-head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-space-md);
   }
-  .find :global(.ui-input) {
+  .title-row {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-sm);
+  }
+  .filter-input {
+    inline-size: min(100%, 220px);
+    margin-inline-start: auto;
     font-family: var(--ids-font);
   }
-  .hits {
-    margin-block-start: var(--ui-space-xs);
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: var(--ui-space-sm);
   }
-  .big {
-    font-size: var(--ui-text-xl);
-    line-height: 1;
+  .more {
+    justify-content: center;
   }
   .chains {
     display: grid;
@@ -140,7 +246,7 @@
   }
   .stats {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
     align-items: stretch;
     gap: var(--ui-space-md);
     margin: 0;
@@ -150,7 +256,7 @@
     flex-direction: column;
     justify-content: flex-start;
     gap: var(--ui-space-2xs);
-    padding: var(--ui-space-lg) var(--ui-space-xl);
+    padding: var(--ui-space-md) var(--ui-space-lg);
     border: 1px solid var(--ui-color-border);
     border-radius: var(--ui-radius-lg);
     background: var(--ui-color-surface);
@@ -162,12 +268,17 @@
     font-weight: var(--ui-weight-semibold);
     overflow-wrap: anywhere;
   }
-  .stat dd.tool {
-    font-size: var(--ui-text-md);
-    line-height: 1.6;
-  }
   .stat dt {
     color: var(--ui-color-ink-muted);
     font-size: var(--ui-text-xs);
+  }
+  @media (max-width: 719px) {
+    .filter-input {
+      inline-size: 100%;
+      margin-inline-start: 0;
+    }
+    .grid {
+      grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+    }
   }
 </style>

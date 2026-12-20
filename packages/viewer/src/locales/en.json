@@ -1,6 +1,7 @@
 {
   "app.title": "Han Decompose",
   "nav.label": "Pages",
+  "nav.library": "Library",
   "nav.search": "Search",
   "nav.skipped": "Skipped",
   "nav.review": "Review",
@@ -133,5 +134,20 @@
   "status.reviewed": "Reviewed",
   "filter.status": "Status",
   "filter.basis": "Basis",
+  "filter.kind": "Kind",
+  "filter.ref": "Reference",
+  "compKind.u": "Character",
+  "compKind.bs": "BabelStone",
+  "compKind.chise": "CHISE",
+  "compKind.ids": "IDS",
+  "compKind.other": "Other",
+  "library.filterPlaceholder": "Filter components…",
+  "action.copySvg": "Copy SVG",
+  "action.copyCutSvg": "Copy cut SVG",
+  "action.downloadSvg": "Download SVG",
+  "action.copied": "Copied",
+  "action.copyFailed": "Copy failed",
+  "component.loadLibrary": "Load {chain} library",
+  "component.noLibraryForChain": "No library cuts in {chain}",
   "basis.none": "None"
 }

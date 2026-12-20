@@ -47,3 +47,30 @@
     <div class="empty-note">{t("missing.title")}</div>
   {/if}
 </main>
+<footer class="foot">
+  <a href={routeHref({ name: "home" })}>{t("nav.library")}</a>
+  <span aria-hidden="true">·</span>
+  <a href={routeHref({ name: "skipped" })}>{t("nav.skipped")}</a>
+  <span aria-hidden="true">·</span>
+  <a href={routeHref({ name: "review" })}>{t("nav.review")}</a>
+</footer>
+
+<style>
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-space-sm);
+    padding: var(--ui-space-lg) var(--ui-space-xl);
+    border-block-start: 1px solid var(--ui-color-border);
+    color: var(--ui-color-ink-muted);
+    font-size: var(--ui-text-sm);
+  }
+  .foot a {
+    color: var(--ui-color-ink-muted);
+    text-decoration: none;
+  }
+  .foot a:hover {
+    color: var(--ui-color-ink);
+  }
+</style>

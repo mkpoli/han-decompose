@@ -17,30 +17,41 @@ export interface FontRow {
   cells: SourceCell[];
 }
 
-export async function charRows(rel: Release, selector: string, only?: string): Promise<FontRow[]> {
+export interface FontTarget {
+  chain: string;
+  font: FontEntry;
+}
+
+export function charFontTargets(rel: Release, only?: string): FontTarget[] {
+  return chainFonts(rel).flatMap(({ chain, fonts }) =>
+    fonts.filter((font) => only === undefined || font.id === only).map((font) => ({ chain, font })),
+  );
+}
+
+export async function charFontRow(rel: Release, target: FontTarget, selector: string): Promise<FontRow | null> {
   const block = blockOf(selector);
-  if (!block) return [];
+  if (!block) return null;
   const ref = selectorRef(selector);
-  const rows = await Promise.all(
-    chainFonts(rel).flatMap(({ chain, fonts }) =>
-      fonts.filter((font) => only === undefined || font.id === only).map(async (font): Promise<FontRow> => {
-        const here = `${font.id}/${selector}`;
-        const [g, cells] = await Promise.all([
-          glyph(font.id, selector),
-          Promise.all(
-            sourcesOfFont(rel, font.id).map(async (source): Promise<SourceCell> => {
-              const shard = await cutsShard(font.id, source, block);
-              return {
-                source,
-                readings: shard?.readings.filter((r) => r.glyph === here) ?? [],
-                skipped: shard?.skipped.filter((s) => s.glyph === here || (s.glyph === undefined && ref !== null && s.subject === ref)) ?? [],
-              };
-            }),
-          ),
-        ]);
-        return { font, chain, glyph: g, cells };
+  const { chain, font } = target;
+  const here = `${font.id}/${selector}`;
+  const [g, cells] = await Promise.all([
+    glyph(font.id, selector),
+    Promise.all(
+      sourcesOfFont(rel, font.id).map(async (source): Promise<SourceCell> => {
+        const shard = await cutsShard(font.id, source, block);
+        return {
+          source,
+          readings: shard?.readings.filter((r) => r.glyph === here) ?? [],
+          skipped: shard?.skipped.filter((s) => s.glyph === here || (s.glyph === undefined && ref !== null && s.subject === ref)) ?? [],
+        };
       }),
     ),
-  );
-  return rows.filter((row) => row.glyph || row.cells.some((c) => c.readings.length || c.skipped.length));
+  ]);
+  const row: FontRow = { font, chain, glyph: g, cells };
+  return row.glyph || row.cells.some((c) => c.readings.length || c.skipped.length) ? row : null;
+}
+
+export async function charRows(rel: Release, selector: string, only?: string): Promise<FontRow[]> {
+  const rows = await Promise.all(charFontTargets(rel, only).map((target) => charFontRow(rel, target, selector)));
+  return rows.filter((row): row is FontRow => row !== null);
 }
