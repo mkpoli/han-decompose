@@ -321,3 +321,15 @@ def test_multicut_subpiece_recovers_three_way_fused_stack(outlines: Json, cuts: 
         "skipped": [],
     }
     assert problems("cuts", cuts_file, outlines_file) == []
+
+
+def test_split_at_chord_returns_none_on_pieces_of_pathops_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A degenerate sliver causing `pieces_of(diff)` to raise `PathOpsError` rejects the chord."""
+    import pathops
+
+    def boom(_path: G.Path) -> list[G.Path]:
+        raise pathops.PathOpsError("operation did not succeed")
+
+    monkeypatch.setattr(subpiece, "pieces_of", boom)
+    piece = box(100, 100, 900, 900)
+    assert subpiece.split_at_chord(piece, (500.0, 100.0), (500.0, 900.0)) is None
