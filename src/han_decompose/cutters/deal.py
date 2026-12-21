@@ -462,12 +462,15 @@ class Cutter:
         synth = self._synthetic_template(node)
         return synth[2] if synth is not None else None
 
-    def agreement(self, node: Node, group: Sequence[int], *, soft: bool = False) -> tuple[float, bool] | None:
+    def agreement(
+        self, node: Node, group: Sequence[int], *, soft: bool | None = None
+    ) -> tuple[float, bool] | None:
         """How much a group of units looks like the component (or a documented class member /
         synthesized compound template) it is offered to, and whether the glyph's own font drew it."""
         refs = self.templates(node.text)
         actual = self.group_print(group)
-        compare = soft_likeness if (soft or self.grain == "contour") else likeness
+        use_soft = (self.grain == "contour") if soft is None else soft
+        compare = soft_likeness if use_soft else likeness
         if refs:
             return max((compare(actual, shape), own) for shape, own, _ in refs)
         synth = self._synthetic_template(node)
@@ -495,20 +498,23 @@ class Cutter:
             del boxes[best_j]
         return cur
 
+    def _piece_clusters(self, group: Sequence[int]) -> list[list[int]]:
+        """Group `contour`-grain indices by their original `glyph.pieces` membership so intact
+        unfused pieces stay together unless a node actually requires shattering a fused piece."""
+        wanted = set(group)
+        clusters = [sorted(c for c in members if c in wanted) for members in self.glyph.members]
+        clusters = [c for c in clusters if c]
+        assigned = {c for cluster in clusters for c in cluster}
+        for orphan in sorted(wanted - assigned):
+            clusters.append([orphan])
+        return clusters
+
     def _enclosure_units(self, group: Sequence[int], arity: int) -> list[list[int]]:
         """Collapse contours/pieces into spatial clusters when enumerating every subset would
         exceed `MOST_DEALS`."""
         if arity ** len(group) <= MOST_DEALS:
             return [[index] for index in group]
-        if self.grain == "contour":
-            wanted = set(group)
-            clusters = [sorted(c for c in members if c in wanted) for members in self.glyph.members]
-            clusters = [c for c in clusters if c]
-            assigned = {c for cluster in clusters for c in cluster}
-            for orphan in sorted(wanted - assigned):
-                clusters.append([orphan])
-        else:
-            clusters = [[index] for index in group]
+        clusters = self._piece_clusters(group) if self.grain == "contour" else [[index] for index in group]
         if arity ** len(clusters) > MOST_DEALS:
             if self._synthetic_units:
                 raise Skipped("too-many-pieces", f"covers {count(len(group), 'piece')}, too many to deal out")
@@ -518,6 +524,55 @@ class Cutter:
         if arity ** len(clusters) > MOST_DEALS:
             raise Skipped("too-many-pieces", f"covers {count(len(group), 'piece')}, too many to deal out")
         return clusters
+
+    def _candidates_from_clusters(self, node: Node, clusters: Sequence[Sequence[int]]) -> list[list[list[int]]]:
+        """Divisions of pre-grouped `clusters` along `node`'s operator."""
+        arity = len(node.children)
+        if len(clusters) < arity:
+            return []
+        cboxes = [self.extent(c) for c in clusters]
+        idxs = list(range(len(clusters)))
+        if node.operator in STACKS or node.operator in ROWS:
+            if node.operator in STACKS:
+                axis = "y"
+                orders = [
+                    sorted(idxs, key=lambda i: (-(cboxes[i][1] + cboxes[i][3]), cboxes[i][0])),
+                    sorted(idxs, key=lambda i: (-cboxes[i][3], cboxes[i][0])),
+                    sorted(idxs, key=lambda i: (-cboxes[i][1], cboxes[i][0])),
+                ]
+            else:
+                axis = "x"
+                orders = [
+                    sorted(idxs, key=lambda i: (cboxes[i][0] + cboxes[i][2], -cboxes[i][3])),
+                    sorted(idxs, key=lambda i: (cboxes[i][0], -cboxes[i][3])),
+                    sorted(idxs, key=lambda i: (cboxes[i][2], -cboxes[i][3])),
+                ]
+            max_overlap = 0.78 if self.grain == "contour" else 0.5
+            seen_opts: set[tuple[tuple[int, ...], ...]] = set()
+            kept: list[list[list[int]]] = []
+            for order in orders:
+                for opt in runs(order, arity):
+                    flat = [[c for idx in part for c in clusters[idx]] for part in opt]
+                    key = tuple(tuple(sorted(p)) for p in flat)
+                    if key in seen_opts:
+                        continue
+                    if all(
+                        ordered(self.extent(first), self.extent(second), axis, max_overlap)
+                        for first, second in pairwise(flat)
+                    ):
+                        seen_opts.add(key)
+                        kept.append(flat)
+                if kept:
+                    break
+            return kept
+        if arity ** len(clusters) > MOST_DEALS:
+            return []
+        raw = spreads(idxs, arity)
+        offered = [[[c for idx in part for c in clusters[idx]] for part in opt] for opt in raw]
+        sides = CLOSED.get(node.operator or "")
+        if not sides:
+            return offered
+        return [opt for opt in offered if wraps(self.extent(opt[0]), self.extent(opt[1]), sides)]
 
     def candidates(self, node: Node, group: Sequence[int]) -> list[list[list[int]]]:
         """The divisions of a node's pieces among its operands that lie as its operator says."""
@@ -607,10 +662,28 @@ class Cutter:
 
     def best(self, node: Node, group: Sequence[int]) -> list[list[int]]:
         """The division of a node's pieces among its operands that agrees best with them."""
+        # At contour grain, preserve intact unfused `glyph.pieces` clusters first so an inner node
+        # whose operands are not fused (e.g. `⿱眔魚` inside `U+3C4E 㱎`) never shatters a clean
+        # piece and leaks a stroke across the boundary.
+        if self.grain == "contour" and len(group) < len(self.pieces):
+            clusters = self._piece_clusters(group)
+            if len(node.children) <= len(clusters) < len(group):
+                clustered = self._candidates_from_clusters(node, clusters)
+                if clustered:
+                    marks_n, margins_n = len(self.marks), len(self.margins)
+                    try:
+                        return self._best_from_candidates(node, clustered, force_strict=True)
+                    except Skipped:
+                        del self.marks[marks_n:], self.margins[margins_n:]
         self._used_layout_fallback = False
         candidates = self.candidates(node, group)
         if not candidates:
             raise Skipped("too-few-pieces", f"{node.text} has fewer pieces than operands")
+        return self._best_from_candidates(node, candidates)
+
+    def _best_from_candidates(
+        self, node: Node, candidates: list[list[list[int]]], *, force_strict: bool = False
+    ) -> list[list[int]]:
         unknown = [child.text for child in node.children if not self.has_reference(child)]
         if len(unknown) > 1:
             raise Skipped(
@@ -623,7 +696,7 @@ class Cutter:
                 raise Skipped("unlike-element", f"an edge dot of {node.text} is fused with its neighbour")
             candidates = unfused
 
-        def _score_all(use_soft: bool) -> list[tuple[float, float, float, list[list[int]]]]:
+        def _score_all(use_soft: bool | None) -> list[tuple[float, float, float, list[list[int]]]]:
             rows_scored: list[tuple[float, float, float, list[list[int]]]] = []
             for option in candidates:
                 marks = [
@@ -640,7 +713,7 @@ class Cutter:
             rows_scored.sort(key=lambda row: -row[0])
             return rows_scored
 
-        scored = _score_all(use_soft=False)
+        scored = _score_all(use_soft=False if force_strict else None)
         total, lowest, weakest, option = scored[0]
         if lowest < MIN_LIKENESS:
             rescued = False
@@ -1337,7 +1410,7 @@ def read(
                     return True
                 ev = rows[0].get("evidence") or {}
                 red = ev.get("redrawn")
-                return isinstance(red, (int, float)) and float(red) >= 0.48
+                return isinstance(red, (int, float)) and float(red) >= 0.55
 
             # When the font retains unmerged stroke contours (`_has_separate_strokes`), try exact
             # `contour` grain before inventing synthetic neck cuts; fall back to `subpiece` if

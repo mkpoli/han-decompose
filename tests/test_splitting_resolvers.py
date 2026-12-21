@@ -92,6 +92,9 @@ def test_compound_boundary_fused_edge_dot_rejects_piece_and_recovers_via_subpiec
     rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=True)
     assert len(rows) == 1 and rows[0]["chosen"] is True
     assert rows[0]["method"]["grain"] in ("contour", "subpiece")
+    # Contour-grain must preserve intact `魚` pieces (contour 6 = top horizontal of 𠂊 stays in 魚).
+    fish_contour_cut = next(c for c in rows[0]["cuts"] if c["class"] == "u:9B5A")
+    assert 6 in fish_contour_cut["contours"] and 9 in fish_contour_cut["contours"]
 
     sub_rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, grain="subpiece")
     assert len(sub_rows) == 1 and sub_rows[0]["chosen"] is True
@@ -127,8 +130,8 @@ def test_stretched_component_soft_likeness_rescue() -> None:
 
 
 def test_unlike_whole_retry_rejects_marginal_contour_scramble() -> None:
-    """差 (U+5DEE, ⿸⺶工) fails piece-grain with unlike-whole (0.40); contour retry must not
-    accept a marginal 0.45 contour-scrambled reading."""
+    """差 (U+5DEE, ⿸⺶工) and Noto Serif 㖝 (U+359D, ⿱未𠮟) fail piece-grain with unlike-whole;
+    retry must not accept a marginal contour scramble (0.45) or serif-chopping subpiece cut (0.49)."""
     table, drawing = _cached_table(), _cached_drawing()
     glyph = drawing.glyph("U+5DEE")
     desc = table.first("差")
@@ -136,6 +139,14 @@ def test_unlike_whole_retry_rejects_marginal_contour_scramble() -> None:
     with pytest.raises(deal.Skipped) as skipped:
         deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=True)
     assert skipped.value.code == "unlike-whole"
+
+    serif = _cached_drawing("noto-serif-cjk-jp@2.003")
+    g2 = serif.glyph("U+359D")
+    d2 = table.first("㖝")
+    assert g2 is not None and d2 is not None
+    with pytest.raises(deal.Skipped) as skipped2:
+        deal.read(g2, [serif], d2, d2.tree(), table.glyph, allow_subpiece=True)
+    assert skipped2.value.code == "unlike-whole"
 
 
 def test_area_balanced_subpiece_resolves_plangothic_fused_glyph() -> None:
