@@ -46,15 +46,24 @@
     return found ? new Set(frontierIdsUnder(found)) : null;
   });
 
+  function clearHiddenPin(nextExpanded: ReadonlySet<string>): void {
+    if (!pinned) return;
+    const nextRows = flattenVisible(tree, nextExpanded);
+    if (!nextRows.some((r) => r.node.id === pinned)) pinned = null;
+  }
+
   function toggleExpand(id: string): void {
     const next = new Set(expanded);
     if (next.has(id)) next.delete(id);
     else next.add(id);
     expanded = next;
+    clearHiddenPin(next);
   }
 
   function toggleAll(): void {
-    expanded = allExpanded ? new Set() : new Set(expandableIds);
+    const next = allExpanded ? new Set<string>() : new Set(expandableIds);
+    expanded = next;
+    clearHiddenPin(next);
   }
 
   function togglePin(id: string): void {
@@ -135,6 +144,7 @@
           class:pinned={pinned === node.id}
           class:expanded-parent={row.expanded}
           role="treeitem"
+          aria-level={row.depth}
           aria-expanded={row.expandable ? row.expanded : undefined}
           aria-selected={pinned === node.id}
           tabindex="0"

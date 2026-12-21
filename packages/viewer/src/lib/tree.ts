@@ -203,6 +203,9 @@ function buildOwnTree(reading: Reading): TreeNode[] {
       if (node.children.length) {
         finalize(node.children);
         if (!node.contours.length) node.contours = unionContours(node.children);
+        if (!node.outline && node.children.every((c) => c.outline && c.outline.length > 0)) {
+          node.outline = node.children.flatMap((c) => c.outline ?? []);
+        }
         if (!node.box) node.box = unionBox(node.children);
         if (!node.cut) node.refused = node.children.every((c) => c.refused);
       }
@@ -264,11 +267,11 @@ export function buildReadingTree(reading: Reading, siblingReadings: readonly Rea
         refine(node.children, nextSeen);
         continue;
       }
-      if (node.contours.length < 2 || seenKeys.has(ck)) continue;
+      if (seenKeys.has(ck)) continue;
       for (const sib of siblingTrees) {
-        // 1. Format 2.0 layered reading explicitly refining this cut
-        const layerMatch = sib.reading.layer?.length && node.cut && sib.reading.layer.some((step) => node.cut!.id.endsWith(`~${step}`));
-        if (layerMatch) {
+        // 1. Format 2.0 layered reading explicitly refining this exact cut (works even on single-contour sub-piece cuts)
+        const layerId = sib.reading.layer?.length ? `${sib.reading.glyph}~${sib.reading.layer.join("~")}` : null;
+        if (layerId !== null && node.cut?.id === layerId) {
           node.children = sib.roots.map((c) => cloneWithPrefix(c, node.id, node.path.length, sib.reading.ids));
           const nextSeen = new Set(seenKeys);
           nextSeen.add(ck);
@@ -276,6 +279,7 @@ export function buildReadingTree(reading: Reading, siblingReadings: readonly Rea
           break;
         }
         // 2. Same-glyph sibling reading that partitions this leaf's exact contours into >= 2 sub-components
+        if (node.contours.length < 2) continue;
         const part = findExactPartition(node.contours, sib.roots);
         if (part) {
           node.children = part.map((c) => cloneWithPrefix(c, node.id, node.path.length, sib.reading.ids));
@@ -305,10 +309,10 @@ export function visibleFrontier(roots: readonly TreeNode[], expanded: ReadonlySe
   return out;
 }
 
-/** Paints for `GlyphSvg` based on the current expand/collapse frontier. */
+/** Paints for `GlyphSvg` based on the current expand/collapse frontier, preserving parent residual contours. */
 export function treePaints(roots: readonly TreeNode[], expanded: ReadonlySet<string>): Paint[] {
   const frontier = visibleFrontier(roots, expanded);
-  return frontier
+  const paints: Paint[] = frontier
     .map((node, i): Paint => ({
       id: node.id,
       contours: node.contours,
@@ -317,6 +321,29 @@ export function treePaints(roots: readonly TreeNode[], expanded: ReadonlySet<str
       colour: nodeColour(i),
     }))
     .filter((p) => (p.outline && p.outline.length > 0) || p.contours.length > 0);
+
+  // Preserve parent-owned residual contours when an expanded parent holds contours not covered by its children.
+  let colourIdx = frontier.length;
+  function addResiduals(nodes: readonly TreeNode[]): void {
+    for (const node of nodes) {
+      if (node.children.length > 0 && expanded.has(node.id)) {
+        const covered = new Set<number>();
+        for (const child of node.children) for (const idx of child.contours) covered.add(idx);
+        const residual = node.contours.filter((idx) => !covered.has(idx));
+        if (residual.length > 0) {
+          paints.push({
+            id: node.id,
+            contours: residual,
+            refused: node.refused,
+            colour: nodeColour(colourIdx++),
+          });
+        }
+        addResiduals(node.children);
+      }
+    }
+  }
+  addResiduals(roots);
+  return paints;
 }
 
 /** Flat display rows for the interactive tree list, with frontier colours matching `treePaints`. */
