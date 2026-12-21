@@ -405,7 +405,7 @@ class Cutter:
                     if g is not None and g.pieces:
                         return list(g.pieces), idx == 0
             return None
-        if node.leaf or not node.operator or not node.children:
+        if node.leaf or not node.operator or not node.children or node.operator in ("⿾", "⿿", "〾", "㇯"):
             return None
         slots = _layout_slots(node.operator, len(node.children))
         composite: list[G.Path] = []
@@ -643,7 +643,7 @@ class Cutter:
                 "unlike-element", f"a group of pieces does not look like its element in {node.text} ({lowest:.2f})"
             )
         if len(scored) > 1 and total - scored[1][0] < MIN_MARGIN:
-            tied = [row for row in scored if total - row[0] < MIN_MARGIN]
+            tied = [row for row in scored if total - row[0] < MIN_MARGIN and row[1] >= MIN_LIKENESS]
             ranked = sorted(
                 ((self._tiebreak_score(node, row[3], row[1]), row) for row in tied),
                 key=lambda x: -x[0],
