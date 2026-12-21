@@ -74,3 +74,24 @@ def test_agglomerative_clustering_handles_too_many_pieces_enclosure() -> None:
     clusters = cutter._enclosure_units(list(range(len(glyph.pieces))), 2)
     assert len(clusters) <= 7
     assert sorted(i for c in clusters for i in c) == list(range(len(glyph.pieces)))
+
+
+def test_compound_boundary_fused_edge_dot_rejects_piece_and_recovers_via_subpiece() -> None:
+    """Noto Sans CJK JP 㱎 (U+3C4E, ⿰⿱眔魚欠) fuses 魚's fourth 灬 dot into 欠's leg.
+    Piece-grain must reject the corrupt split via `_boundary_leaf` in `fused_edge_dot`, and
+    `allow_subpiece=True` recovers a clean sub-piece cut separating the dot from 欠."""
+    table, drawing = _cached_table(), _cached_drawing()
+    glyph = drawing.glyph("U+3C4E")
+    desc = table.first("㱎")
+    assert glyph is not None and desc is not None
+
+    with pytest.raises(deal.Skipped) as skipped:
+        deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=False)
+    assert skipped.value.code == "unlike-element"
+
+    rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=True)
+    assert len(rows) == 1 and rows[0]["chosen"] is True
+    assert rows[0]["method"]["grain"] == "subpiece"
+    fish_cut = next(c for c in rows[0]["cuts"] if c["class"] == "u:9B5A")
+    assert "outline" in fish_cut
+

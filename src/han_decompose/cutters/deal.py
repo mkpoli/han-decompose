@@ -740,6 +740,19 @@ def _edge_dots(pieces: Sequence[G.Path], box: G.Box, band: Literal["bottom", "to
     return out
 
 
+def _boundary_leaf(node: Node, band: Literal["bottom", "top"], facing: Literal["left", "right"]) -> Node:
+    """Descend into the child of a compound node that sits on the `(band, facing)` corner."""
+    cur = node
+    while not cur.leaf and cur.children:
+        if cur.operator in STACKS:
+            cur = cur.children[-1] if band == "bottom" else cur.children[0]
+        elif cur.operator in ROWS:
+            cur = cur.children[-1] if facing == "right" else cur.children[0]
+        else:
+            break
+    return cur
+
+
 def fused_edge_dot(
     cutter: Cutter,
     node: Node,
@@ -749,8 +762,8 @@ def fused_edge_dot(
     facing: Literal["right", "left"] = "right",
 ) -> bool:
     """Whether `group` is missing a corner dot on its `facing` side in `band` that `neighbour`
-    carries inside the vacated corner (as in Plangothic's 𬵞 ⿰魚𣶒, 𩾨 ⿰凡鳥, and 𨿈 ⿱焦厶)."""
-    drawn = alone(cutter, node)
+    carries inside the vacated corner (as in Plangothic's 𬵞 ⿰魚𣶒, 𩾨 ⿰凡鳥, 𨿈 ⿱焦厶, and Noto's 㱎 ⿰⿱眔魚欠)."""
+    drawn = alone(cutter, _boundary_leaf(node, band, facing))
     if drawn is None or len(drawn[0].pieces) < 4:
         return False
     ref_box = G.box_of(drawn[0].pieces)
