@@ -733,6 +733,123 @@ def subpiece_candidates(
     return out
 
 
+def split_at_chords(
+    piece: G.Path,
+    chords: Sequence[tuple[tuple[float, float], tuple[float, float]]],
+    *,
+    min_part_area: float = G.EPS_AREA,
+) -> list[G.Path] | None:
+    """Split `piece` watertightly along multiple simultaneous chords (e.g. two hole-to-outer
+    bridges opening a fused counter loop)."""
+    slits: list[G.Path] = []
+    for p0, p1 in chords:
+        dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+        length = math.hypot(dx, dy)
+        if length < 1e-6:
+            return None
+        ux, uy = dx / length, dy / length
+        nx, ny = -uy, ux
+        ax, ay = p0[0] - SLIT_EXTEND * ux, p0[1] - SLIT_EXTEND * uy
+        bx, by = p1[0] + SLIT_EXTEND * ux, p1[1] + SLIT_EXTEND * uy
+        hw = SLIT_HALF_WIDTH
+        slits.append(
+            _quad_path(
+                [
+                    (ax - hw * nx, ay - hw * ny),
+                    (bx - hw * nx, by - hw * ny),
+                    (bx + hw * nx, by + hw * ny),
+                    (ax + hw * nx, ay + hw * ny),
+                ]
+            )
+        )
+    if not slits:
+        return None
+    try:
+        slit_union = G.union_of(slits)
+        diff = pathops.op(piece, slit_union, pathops.PathOp.DIFFERENCE)
+        diff.simplify()
+        parts = [p for p in pieces_of(diff) if abs(p.area) >= min_part_area]
+    except pathops.PathOpsError:
+        return None
+    if len(parts) < 2:
+        return None
+
+    orig_area = abs(piece.area)
+    tol = max(0.02 * orig_area, G.EPS_AREA)
+    if abs(sum(abs(p.area) for p in parts) - orig_area) > tol:
+        return None
+    try:
+        reconstructed = G.union_of(parts)
+        xor = pathops.op(reconstructed, piece, pathops.PathOp.XOR)
+        xor.simplify()
+        if abs(xor.area) > max(0.025 * orig_area, G.EPS_AREA):
+            return None
+    except pathops.PathOpsError:
+        return None
+    return sorted(parts, key=G.piece_order)
+
+
+def hole_bridge_candidates(
+    piece: G.Path,
+    *,
+    max_splits: int = 6,
+    max_length: float = 150.0,
+) -> list[SubPieceSplit]:
+    """Generate up to `max_splits` 2-chord splits connecting an inner hole ring to the outer
+    boundary (separating static-font components fused across a counter loop, e.g. 巻, 善, 養)."""
+    rings = G.rings_of(piece)
+    if len(rings) < 2:
+        return []
+    edges = G.edges_from_rings(rings)
+    if not len(edges):
+        return []
+    edge_index = _EdgeIndex(edges)
+    arrs = [_ring_array(r) for r in rings]
+    areas = [abs(_signed_area(a)) for a in arrs]
+    outer_idx = int(np.argmax(areas))
+    outer = arrs[outer_idx]
+    out_step = max(1, len(outer) // 160)
+    out_pts = outer[::out_step]
+    orig_area = abs(piece.area)
+
+    scored: list[tuple[float, SubPieceSplit]] = []
+    seen_sigs: set[tuple[tuple[int, ...], ...]] = set()
+    for hi, hring in enumerate(arrs):
+        if hi == outer_idx or len(hring) < 4:
+            continue
+        h_step = max(1, len(hring) // 48)
+        h_pts = hring[::h_step]
+        chords: list[tuple[float, tuple[float, float], tuple[float, float]]] = []
+        for hp in h_pts:
+            dists = np.hypot(out_pts[:, 0] - hp[0], out_pts[:, 1] - hp[1])
+            j = int(np.argmin(dists))
+            dist = float(dists[j])
+            if MIN_NECK_LENGTH <= dist <= max_length:
+                p0 = (float(hp[0]), float(hp[1]))
+                p1 = (float(out_pts[j, 0]), float(out_pts[j, 1]))
+                if _chord_inside_index(p0, p1, edge_index):
+                    chords.append((dist, p0, p1))
+        chords.sort(key=lambda item: item[0])
+        kept: list[tuple[float, tuple[float, float], tuple[float, float]]] = []
+        for dist, p0, p1 in chords:
+            if all(math.hypot(p0[0] - k[1][0], p0[1] - k[1][1]) > 50.0 for k in kept):
+                kept.append((dist, p0, p1))
+            if len(kept) >= 6:
+                break
+        for a in range(len(kept)):
+            for b in range(a + 1, len(kept)):
+                parts = split_at_chords(piece, [(kept[a][1], kept[a][2]), (kept[b][1], kept[b][2])])
+                if parts is None or min(abs(p.area) for p in parts) < 0.04 * orig_area:
+                    continue
+                sig = tuple(tuple(int(round(v / 10.0)) for v in p.bounds) for p in parts)
+                if sig in seen_sigs:
+                    continue
+                seen_sigs.add(sig)
+                scored.append((kept[a][0] + kept[b][0], SubPieceSplit((kept[a][1], kept[a][2]), parts)))
+    scored.sort(key=lambda item: item[0])
+    return [split for _, split in scored[:max_splits]]
+
+
 def path_to_contours(path: G.Path) -> list[Contour]:
     """Serialize a `pathops.Path` on the 1000-unit em to Schema 2.0 `[commands, points]` contours
     quantized in hundredths of a unit (`Q = 100`)."""

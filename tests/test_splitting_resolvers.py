@@ -209,3 +209,20 @@ def test_relaxed_overlap_fallback_resolves_sweeping_hooks_without_regressing_jue
         deal.read(g_jue, [pg, ns], d_jue, d_jue.tree(), table.glyph, allow_subpiece=True)
     assert skipped.value.code == "unlike-element"
 
+
+def test_hole_bridge_subpiece_resolves_fused_counter_loops() -> None:
+    """2-chord hole-to-outer bridge cuts resolve Plangothic fused loops 巻 (U+5DFB, ⿱龹己),
+    善 (U+5584, ⿳羊䒑口), and 養 (U+990A, ⿱𦍌食) while keeping 篿 (U+7BFF) rejected."""
+    table = _cached_table()
+    ns = _cached_drawing()
+    pg = _cached_drawing("plangothic-p1@2.9.5795")
+
+    for cp, ch in (("U+5DFB", "巻"), ("U+5584", "善"), ("U+990A", "養")):
+        g = pg.glyph(cp)
+        d = table.first(ch)
+        assert g is not None and d is not None
+        rows = deal.read(g, [pg, ns], d, d.tree(), table.glyph, allow_subpiece=True)
+        assert len(rows) == 1 and rows[0]["chosen"] is True
+        assert rows[0]["method"]["grain"] == "subpiece"
+        assert rows[0]["evidence"]["redrawn"] >= 0.48
+

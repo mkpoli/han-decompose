@@ -1402,6 +1402,62 @@ def _read_subpiece(
         frontier = next_frontier[:beam]
 
     if best_rows is None:
+        # Fallback: 2-chord hole-to-outer bridge cuts for static-font fused counter loops (e.g. 巻, 善, 養).
+        order = sorted(range(len(glyph.pieces)), key=lambda i: -abs(glyph.pieces[i].area))
+        for piece_index in order[:2]:
+            for split in subpiece.hole_bridge_candidates(glyph.pieces[piece_index], max_splits=max_splits):
+                units = []
+                unit_members = []
+                synthetic = set()
+                for idx, piece in enumerate(glyph.pieces):
+                    if idx == piece_index:
+                        for part in split.parts:
+                            synthetic.add(len(units))
+                            units.append(part)
+                            unit_members.append(list(glyph.members[piece_index]))
+                    else:
+                        units.append(piece)
+                        unit_members.append(list(glyph.members[idx]))
+                if len(units) < need:
+                    continue
+                cutter = Cutter(
+                    glyph,
+                    drawings,
+                    glyph_of,
+                    grain="piece",
+                    units=units,
+                    unit_members=unit_members,
+                    synthetic_units=frozenset(synthetic),
+                    edges_cache=edges_cache,
+                )
+                try:
+                    rows = _read_with_cutter(
+                        cutter,
+                        glyph,
+                        description,
+                        _clone_tree(root),
+                        glyph_of,
+                        "subpiece",
+                        whole=whole,
+                        gate=gate,
+                        opener=opener,
+                    )
+                except Skipped:
+                    continue
+                ev = rows[0].get("evidence") or {}
+                lik = float(ev.get("likeness", 0.0))
+                red = float(ev.get("redrawn", 1.0))
+                if lik < 0.36 or red < 0.48 or not _verify_subpiece_rows(glyph, rows):
+                    continue
+                all_accepted = all(bool(r.get("chosen", False)) for r in rows)
+                rank = (all_accepted, -max_cuts - 1, red)
+                if rank > best_rank:
+                    best_rank = rank
+                    best_rows = rows
+            if best_rows is not None:
+                break
+
+    if best_rows is None:
         raise Skipped("too-few-pieces", "no sub-piece neck cut yielded a valid reading")
     return best_rows
 
