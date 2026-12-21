@@ -13,6 +13,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+import pathops
+
 from .. import geometry as G
 from .. import identifiers as I
 from ..cutters.deal import Cutter, Gate, Skipped
@@ -60,13 +62,17 @@ def references(drawings: Sequence[Drawing], selector: str) -> list[Reference]:
             if glyph is None or not glyph.pieces:
                 drawing.kept[key] = None
             else:
-                ink = G.union_of(glyph.pieces)
-                found_rings = filled.rings(G.commands_of(ink))
-                drawing.kept[key] = Reference(
-                    f"{drawing.id}/{selector}",
-                    filled.raster(found_rings, filled.SIDE),
-                    skeleton.line_from_rings(found_rings),
-                )
+                try:
+                    ink = G.union_of(glyph.pieces)
+                except pathops.PathOpsError:
+                    drawing.kept[key] = None
+                else:
+                    found_rings = filled.rings(G.commands_of(ink))
+                    drawing.kept[key] = Reference(
+                        f"{drawing.id}/{selector}",
+                        filled.raster(found_rings, filled.SIDE),
+                        skeleton.line_from_rings(found_rings),
+                    )
         if drawing.kept[key] is not None:
             found.append(drawing.kept[key])
     return found
@@ -99,7 +105,11 @@ def gate(glyph_of: Callable[[str], str | None], only: str | None = None) -> Gate
             raise Skipped("no-reference-glyph", f"no font of the chain draws {only} to hold a cut against")
         if not against:
             return None
-        found = check(G.union_of([cutter.pieces[index] for index in group]), against)
+        try:
+            ink = G.union_of([cutter.pieces[index] for index in group])
+        except pathops.PathOpsError as error:
+            raise Skipped("does-not-tile", "the outlines of a group of pieces could not be merged") from error
+        found = check(ink, against)
         records = {
             name: {"value": row.value, "limit": row.limit, "against": row.against, "pass": row.passes}
             for name, row in found.items()

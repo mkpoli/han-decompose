@@ -98,3 +98,26 @@ def test_limits_are_borrowed_outside_the_fonts_and_the_component_they_were_set_o
 def test_a_reading_past_a_limit_refuses_the_cut() -> None:
     assert gates._reading(0.0499, 0.0499, "f@1/U+5C71").passes is False
     assert gates._reading(0.04985, 0.0499, "f@1/U+5C71") == gates.Reading(0.0498, 0.0499, "f@1/U+5C71", True)
+
+
+def test_gate_converts_pathops_error_into_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A degenerate group whose union raises `PathOpsError` skips cleanly instead of crashing."""
+    from types import SimpleNamespace
+
+    import pathops
+
+    from han_decompose import geometry as G
+    from han_decompose.cutters.deal import Skipped
+    from han_decompose.ids import Node
+
+    def boom(_paths: object) -> object:
+        raise pathops.PathOpsError("operation did not succeed")
+
+    ref = gates.Reference("test@1/U+6728", np.zeros((4, 4)), np.zeros((1, 2)))
+    monkeypatch.setattr(gates, "references", lambda _drawings, _sel: [ref])
+    monkeypatch.setattr(G, "union_of", boom)
+    cutter = SimpleNamespace(drawings=[], pieces=[object()], glyph=SimpleNamespace(font="test@1"))
+    run = gates.gate(lambda s: s)
+    with pytest.raises(Skipped) as err:
+        run(cutter, Node("木"), [0])  # type: ignore[arg-type]
+    assert err.value.code == "does-not-tile"

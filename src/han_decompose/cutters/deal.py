@@ -1028,19 +1028,22 @@ def _read_with_cutter(
     paths = {id(node): path for path, node in walk(root)}
     groups = {paths[id(node)]: group for node, group in hands}
     held = {path: cutter.contours_of(group) for path, group in groups.items()}
-    cut_outlines: dict[tuple[int, ...], list[list[object]] | None] = {
-        path: (
-            [
-                [letters, points]
-                for letters, points in subpiece.path_to_contours(
-                    G.union_of([cutter.pieces[i] for i in group])
-                )
-            ]
-            if cutter.has_synthetic(group)
-            else None
-        )
-        for path, group in groups.items()
-    }
+    try:
+        cut_outlines: dict[tuple[int, ...], list[list[object]] | None] = {
+            path: (
+                [
+                    [letters, points]
+                    for letters, points in subpiece.path_to_contours(
+                        G.union_of([cutter.pieces[i] for i in group])
+                    )
+                ]
+                if cutter.has_synthetic(group)
+                else None
+            )
+            for path, group in groups.items()
+        }
+    except pathops.PathOpsError as error:
+        raise Skipped("does-not-tile", "the outlines of a group of pieces could not be merged") from error
     cut_boxes: dict[tuple[int, ...], list[float]] = {}
     for path in groups:
         co = cut_outlines[path]
@@ -1060,63 +1063,68 @@ def _read_with_cutter(
             ]
         return reading.frame(glyph, [held[other] for other in siblings])
 
-    cuts = []
-    for node, group in hands:
-        path = paths[id(node)]
-        area = (
-            abs(G.ink_of([cutter.pieces[index] for index in group]).area)
-            if cutter.grain == "contour"
-            else sum(abs(cutter.pieces[index].area) for index in group)
-        )
-        more: Json = {"area": reading.number(area, 2)}
-        if path:
-            more["frame"] = _frame_for(path)
-        checks: Json = {}
-        calibrated: str | Literal[False] = False
-        mark = cutter.agreement(node, group)
-        if mark is not None:
-            more["evidence"] = {"fit": reading.number(mark[0], 4)}
-        if whole:
-            found = window_count(cutter, node, group)
-            if found is not None:
-                checks["windows"] = {"value": found[0], "limit": 1, "against": found[1], "pass": found[0] < 1}
-        if gate is not None:
-            added = gate(cutter, node, group)
-            if added is not None:
-                checks.update(added[0])
-                calibrated = added[1]
-        if checks:
-            more["checks"] = checks
-            more["calibrated"] = calibrated
-        status = "accepted" if all(check["pass"] for check in checks.values()) else "refused"
-        cut_outline = (
-            subpiece.path_to_contours(G.union_of([cutter.pieces[index] for index in group]))
-            if cutter.has_synthetic(group)
-            else None
-        )
-        cuts.append(
-            reading.cut(glyph, description, root, path, node, held[path], status, outline=cut_outline, **more)
-        )
-    # A node opened into a layer is a cut of the layer above, holding what its parts hold.
-    for path, node in walk(root):
-        if path and node.opened is not None:
-            units = sorted({index for other, group in groups.items() if other[: len(path)] == path for index in group})
-            below = cutter.contours_of(units)
+    try:
+        cuts = []
+        for node, group in hands:
+            path = paths[id(node)]
             area = (
-                abs(G.ink_of([cutter.pieces[index] for index in units]).area)
+                abs(G.ink_of([cutter.pieces[index] for index in group]).area)
                 if cutter.grain == "contour"
-                else sum(abs(cutter.pieces[index].area) for index in units)
+                else sum(abs(cutter.pieces[index].area) for index in group)
             )
-            more = {"area": reading.number(area, 2)}
-            more["frame"] = _frame_for(path)
+            more: Json = {"area": reading.number(area, 2)}
+            if path:
+                more["frame"] = _frame_for(path)
+            checks: Json = {}
+            calibrated: str | Literal[False] = False
+            mark = cutter.agreement(node, group)
+            if mark is not None:
+                more["evidence"] = {"fit": reading.number(mark[0], 4)}
+            if whole:
+                found = window_count(cutter, node, group)
+                if found is not None:
+                    checks["windows"] = {"value": found[0], "limit": 1, "against": found[1], "pass": found[0] < 1}
+            if gate is not None:
+                added = gate(cutter, node, group)
+                if added is not None:
+                    checks.update(added[0])
+                    calibrated = added[1]
+            if checks:
+                more["checks"] = checks
+                more["calibrated"] = calibrated
+            status = "accepted" if all(check["pass"] for check in checks.values()) else "refused"
             cut_outline = (
-                subpiece.path_to_contours(G.union_of([cutter.pieces[index] for index in units]))
-                if cutter.has_synthetic(units)
+                subpiece.path_to_contours(G.union_of([cutter.pieces[index] for index in group]))
+                if cutter.has_synthetic(group)
                 else None
             )
             cuts.append(
-                reading.cut(glyph, description, root, path, node, below, "accepted", outline=cut_outline, **more)
+                reading.cut(glyph, description, root, path, node, held[path], status, outline=cut_outline, **more)
             )
+        # A node opened into a layer is a cut of the layer above, holding what its parts hold.
+        for path, node in walk(root):
+            if path and node.opened is not None:
+                units = sorted(
+                    {index for other, group in groups.items() if other[: len(path)] == path for index in group}
+                )
+                below = cutter.contours_of(units)
+                area = (
+                    abs(G.ink_of([cutter.pieces[index] for index in units]).area)
+                    if cutter.grain == "contour"
+                    else sum(abs(cutter.pieces[index].area) for index in units)
+                )
+                more = {"area": reading.number(area, 2)}
+                more["frame"] = _frame_for(path)
+                cut_outline = (
+                    subpiece.path_to_contours(G.union_of([cutter.pieces[index] for index in units]))
+                    if cutter.has_synthetic(units)
+                    else None
+                )
+                cuts.append(
+                    reading.cut(glyph, description, root, path, node, below, "accepted", outline=cut_outline, **more)
+                )
+    except pathops.PathOpsError as error:
+        raise Skipped("does-not-tile", "the outlines of a group of pieces could not be merged") from error
     return reading.reading(glyph, description, root, "deal", output_grain, cuts, evidence)
 
 
