@@ -593,10 +593,13 @@ class Cutter:
                     sorted(group, key=lambda i: (self.pieces[i].bounds[2], -self.pieces[i].bounds[3])),
                 ]
             max_overlap = 0.78 if self.grain == "contour" else 0.5
+            need = [len(leaves(child)) for child in node.children]
             seen_opts: set[tuple[tuple[int, ...], ...]] = set()
             kept: list[list[list[int]]] = []
             for order in orders:
                 for option in runs(order, arity):
+                    if any(len(part) < req for part, req in zip(option, need, strict=True)):
+                        continue
                     key = tuple(tuple(sorted(p)) for p in option)
                     if key in seen_opts:
                         continue
@@ -608,7 +611,25 @@ class Cutter:
                         kept.append(option)
                 if kept:
                     break
-            # Fallback for interleaved diagonal strokes (e.g. 丿/㇏ crossing midpoint): bounded 2D subset search.
+            # Fallback 1: retry ordered runs with wider overlap (0.76) for sweeping hooks (乛 over 龰, 冖 over 夕).
+            if not kept and max_overlap < 0.76 and len(group) >= arity:
+                for order in orders:
+                    for option in runs(order, arity):
+                        if any(len(part) < req for part, req in zip(option, need, strict=True)):
+                            continue
+                        key = tuple(tuple(sorted(p)) for p in option)
+                        if key in seen_opts:
+                            continue
+                        if all(
+                            ordered(self.extent(first), self.extent(second), axis, 0.76)
+                            for first, second in pairwise(option)
+                        ):
+                            seen_opts.add(key)
+                            kept.append(option)
+                    if kept:
+                        self._used_layout_fallback = True
+                        break
+            # Fallback 2: interleaved diagonal strokes (e.g. 丿/㇏ crossing midpoint): bounded 2D subset search.
             if not kept and len(group) >= arity and arity ** len(group) <= 256 and not self._synthetic_units:
                 relaxed = max(max_overlap, 0.68)
                 for option in spreads(list(group), arity):

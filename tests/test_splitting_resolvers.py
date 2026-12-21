@@ -185,3 +185,27 @@ def test_contour_intact_piece_tiebreak_resolves_xiang_and_rang() -> None:
     assert len(r2) == 1 and r2[0]["chosen"] is True and r2[0]["method"]["grain"] == "contour"
     assert [len(c["contours"]) for c in r2[0]["cuts"]] == [18, 6]
 
+
+def test_relaxed_overlap_fallback_resolves_sweeping_hooks_without_regressing_jue() -> None:
+    """When strict max_overlap=0.50 finds zero ordered runs, retrying runs at 0.76 resolves
+    Plangothic 疋 (U+758B, ⿱乛龰) and 夢 (U+5922, ⿳⿱艹罒冖夕) while leaving 爵 (U+7235) rejected."""
+    table = _cached_table()
+    ns = _cached_drawing()
+    pg = _cached_drawing("plangothic-p1@2.9.5795")
+
+    for cp, ch, expected_grain in (("U+758B", "疋", "subpiece"), ("U+5922", "夢", "piece")):
+        g = pg.glyph(cp)
+        d = table.first(ch)
+        assert g is not None and d is not None
+        rows = deal.read(g, [pg, ns], d, d.tree(), table.glyph, allow_subpiece=True)
+        assert len(rows) == 1 and rows[0]["chosen"] is True
+        assert rows[0]["method"]["grain"] == expected_grain
+        assert rows[0]["evidence"]["redrawn"] >= 0.70
+
+    g_jue = pg.glyph("U+7235")
+    d_jue = table.first("爵")
+    assert g_jue is not None and d_jue is not None
+    with pytest.raises(deal.Skipped) as skipped:
+        deal.read(g_jue, [pg, ns], d_jue, d_jue.tree(), table.glyph, allow_subpiece=True)
+    assert skipped.value.code == "unlike-element"
+
