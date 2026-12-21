@@ -162,3 +162,26 @@ def test_plangothic_multi_point_fused_zhuan_is_not_mis_cut() -> None:
         deal.read(glyph, [pg, ns], desc, desc.tree(), table.glyph, allow_subpiece=True)
     assert skipped.value.code == "too-few-pieces"
 
+
+def test_contour_intact_piece_tiebreak_resolves_xiang_and_rang() -> None:
+    """At contour grain, penalizing shattered intact pieces resolves near-ties in favor of the
+    split that keeps unfused components whole: Noto Sans 鯗 (U+9BD7, ⿳䒑夫魚) keeps all 11
+    contours of 魚 intact, and Noto Serif 瓤 (U+74E4, ⿰襄瓜) keeps 襄's right 口 intact."""
+    table = _cached_table()
+    ns = _cached_drawing()
+    g1 = ns.glyph("U+9BD7")
+    d1 = table.first("鯗")
+    assert g1 is not None and d1 is not None
+    r1 = deal.read(g1, [ns], d1, d1.tree(), table.glyph, allow_subpiece=True)
+    assert len(r1) == 1 and r1[0]["chosen"] is True and r1[0]["method"]["grain"] == "contour"
+    fish = next(c for c in r1[0]["cuts"] if c["class"] == "u:9B5A")
+    assert len(fish["contours"]) == 11
+
+    nf = _cached_drawing("noto-serif-cjk-jp@2.003")
+    g2 = nf.glyph("U+74E4")
+    d2 = table.first("瓤")
+    assert g2 is not None and d2 is not None
+    r2 = deal.read(g2, [nf, ns], d2, d2.tree(), table.glyph, allow_subpiece=True)
+    assert len(r2) == 1 and r2[0]["chosen"] is True and r2[0]["method"]["grain"] == "contour"
+    assert [len(c["contours"]) for c in r2[0]["cuts"]] == [18, 6]
+

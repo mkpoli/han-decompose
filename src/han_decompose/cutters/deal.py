@@ -640,8 +640,21 @@ class Cutter:
             )
         return kept
 
+    def _broken_pieces(self, option: Sequence[Sequence[int]]) -> int:
+        """How many original `glyph.pieces` are split across multiple operands in a `contour`-grain option."""
+        if self.grain != "contour":
+            return 0
+        owner = {c: k for k, part in enumerate(option) for c in part}
+        broken = 0
+        for members in self.glyph.members:
+            owners = {owner[c] for c in members if c in owner}
+            if len(owners) > 1:
+                broken += 1
+        return broken
+
     def _tiebreak_score(self, node: Node, option: Sequence[Sequence[int]], lowest: float) -> float:
-        """Secondary score for disambiguating near-tied divisions: aspect-ratio agreement + floor + gap."""
+        """Secondary score for disambiguating near-tied divisions: aspect-ratio agreement + floor + gap,
+        minus a penalty for shattering intact `glyph.pieces` at `contour` grain."""
         aspects: list[float] = []
         for child, part in zip(node.children, option, strict=True):
             rbox = self._ref_box(child)
@@ -658,7 +671,7 @@ class Cutter:
                 sep = (bf[low] - bs[high]) if axis == "y" else (bs[low] - bf[high])
                 gaps.append(float(np.clip(sep / 200.0, -0.5, 0.5)))
             gap_term = sum(gaps) / len(gaps) if gaps else 0.0
-        return 0.45 * aspect_term + 0.35 * lowest + 0.20 * (0.5 + gap_term)
+        return 0.45 * aspect_term + 0.35 * lowest + 0.20 * (0.5 + gap_term) - 0.12 * self._broken_pieces(option)
 
     def best(self, node: Node, group: Sequence[int]) -> list[list[int]]:
         """The division of a node's pieces among its operands that agrees best with them."""
