@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { referenceGlyph, relationIndex, type Relation } from "../lib/components.ts";
-  import { chainFonts, fontOf, forms, library, resolveCut, type Drawn, type Release, type ResolvedCut } from "../lib/data.ts";
+  import { hostsOfComponent, referenceGlyph, relationIndex, type HostChar, type Relation } from "../lib/components.ts";
+  import { chainFonts, fontOf, forms, library, release, resolveCut, type Drawn, type Release, type ResolvedCut } from "../lib/data.ts";
   import type { FormEntry } from "../lib/format1";
   import { n, t, tx } from "../lib/i18n.svelte.ts";
   import { componentText, refSelector } from "../lib/ids.ts";
@@ -16,8 +16,12 @@
   import LibrarySection from "../ui/LibrarySection.svelte";
   import Loading from "../ui/Loading.svelte";
   import ReleaseGate from "../ui/ReleaseGate.svelte";
+  import Segmented from "../ui/controls/Segmented.svelte";
 
   let { ref }: { ref: string } = $props();
+
+  const HOSTS_PAGE = 60;
+  const PLACES = ["L", "C", "R", "T", "M", "B"];
 
   interface ChosenEntry {
     key: string;
@@ -37,13 +41,57 @@
   let loadingChain = $state<Record<string, boolean>>({});
   let relations = $state.raw<Relation[] | null>(null);
 
-  /** Fast initial load: only `forms/*.json.gz` (~20 KB total) and the reference glyph. */
+  // Paged "Characters containing" state (loads active chain's library in background, non-blocking).
+  let selectedHostChain = $state("");
+  let hostPlace = $state("all");
+  let hostPage = $state(0);
+  let hostsByChain = $state<Record<string, HostChar[]>>({});
+  let loadingHosts = $state<Record<string, boolean>>({});
+  let currentRel = $state<Release | null>(null);
+
+  $effect(() => {
+    void release().then((r) => {
+      currentRel = r;
+    });
+  });
+
+  const allChains = $derived(currentRel ? chainFonts(currentRel).map((c) => c.chain) : []);
+  const hostChain = $derived(selectedHostChain && allChains.includes(selectedHostChain) ? selectedHostChain : (allChains[0] ?? ""));
+
+  async function ensureHosts(chain: string, componentRef: string): Promise<void> {
+    if (!chain || hostsByChain[chain] || loadingHosts[chain]) return;
+    loadingHosts = { ...loadingHosts, [chain]: true };
+    try {
+      const lib = await library(chain);
+      hostsByChain = { ...hostsByChain, [chain]: hostsOfComponent(lib, componentRef) };
+    } finally {
+      loadingHosts = { ...loadingHosts, [chain]: false };
+    }
+  }
+
+  $effect(() => {
+    const rel = currentRel;
+    const componentRef = ref;
+    if (!rel) return;
+    let alive = true;
+    void relationIndex(rel).then((idx) => {
+      if (alive) relations = idx.get(componentRef) ?? [];
+    });
+    return () => {
+      alive = false;
+    };
+  });
+
+  $effect(() => {
+    const chain = hostChain;
+    const componentRef = ref;
+    if (!chain) return;
+    void ensureHosts(chain, componentRef);
+  });
+
+  /** Fast initial load: only `forms/*.json.gz` (~20 KB total) and the reference glyph. Pure (no state writes). */
   async function loadFast(rel: Release): Promise<{ chosen: ChosenEntry[]; reference: Drawn | null; chains: string[] }> {
     const chains = chainFonts(rel).map((c) => c.chain);
-    // Start relations in background without blocking forms/reference.
-    void relationIndex(rel).then((idx) => {
-      relations = idx.get(ref) ?? [];
-    });
     const [chosenLists, reference] = await Promise.all([
       Promise.all(
         chains.map(async (chain) => {
@@ -70,7 +118,7 @@
     return { chosen: chosenLists.flat(), reference, chains };
   }
 
-  /** On-demand load of the multi-MB `library/<chain>.json.gz` file for one chain. */
+  /** On-demand load of `library/<chain>.json.gz` cut tiles for one chain. */
   async function loadChainLibrary(chain: string): Promise<void> {
     if (loadingChain[chain] || loadedLibraries[chain]) return;
     loadingChain = { ...loadingChain, [chain]: true };
@@ -98,6 +146,24 @@
     }
   }
 
+  const placeOrder = (place: string): number => {
+    const i = PLACES.indexOf(place);
+    return i < 0 ? PLACES.length : i;
+  };
+
+  const activeHosts = $derived<HostChar[]>(hostsByChain[hostChain] ?? []);
+  const hostPlaceCounts = $derived.by(() => {
+    const counts = new Map<string, number>();
+    for (const h of activeHosts) {
+      for (const p of h.places) counts.set(p, (counts.get(p) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort(([a], [b]) => placeOrder(a) - placeOrder(b) || a.localeCompare(b));
+  });
+  const filteredHosts = $derived(hostPlace === "all" ? activeHosts : activeHosts.filter((h) => h.places.includes(hostPlace)));
+  const lastHostPage = $derived(Math.max(Math.ceil(filteredHosts.length / HOSTS_PAGE) - 1, 0));
+  const clampedHostPage = $derived(Math.min(hostPage, lastHostPage));
+  const pagedHosts = $derived(filteredHosts.slice(clampedHostPage * HOSTS_PAGE, (clampedHostPage + 1) * HOSTS_PAGE));
+
   const selector = $derived(refSelector(ref));
 </script>
 
@@ -118,7 +184,7 @@
     {#await loadFast(rel)}
       <Loading />
     {:then data}
-      {#if !data.chosen.length && !data.reference && relations !== null && !relations.length}
+      {#if !data.chosen.length && !data.reference && !activeHosts.length && !loadingHosts[hostChain] && relations !== null && !relations.length}
         <div class="empty-note">{t("component.none")}</div>
       {/if}
 
@@ -190,6 +256,100 @@
       {/if}
 
       {#if data.chains.length}
+        <section class="section">
+          <div class="section-head">
+            <h2>{t("component.containing")}</h2>
+            {#if !loadingHosts[hostChain]}
+              <span class="ui-chip num">{n(filteredHosts.length)}</span>
+            {/if}
+            {#if data.chains.length > 1}
+              <div class="chain-pick">
+                <Segmented
+                  label={t("home.chains")}
+                  value={hostChain}
+                  options={data.chains.map((c) => ({ value: c, label: c }))}
+                  onchange={(v) => {
+                    selectedHostChain = v;
+                    hostPlace = "all";
+                    hostPage = 0;
+                  }}
+                />
+              </div>
+            {/if}
+          </div>
+
+          {#if loadingHosts[hostChain]}
+            <Loading />
+          {:else if !activeHosts.length}
+            <p class="muted">{t("component.noContaining", { chain: hostChain })}</p>
+          {:else}
+            {#if hostPlaceCounts.length > 1}
+              <div class="row places" role="group" aria-label={t("component.containing")}>
+                <button
+                  type="button"
+                  class="ui-chip"
+                  data-interactive
+                  aria-pressed={hostPlace === "all"}
+                  data-variant={hostPlace === "all" ? "selected" : undefined}
+                  onclick={() => {
+                    hostPlace = "all";
+                    hostPage = 0;
+                  }}
+                >
+                  {t("filter.all")} <span class="num">{n(activeHosts.length)}</span>
+                </button>
+                {#each hostPlaceCounts as [place, count] (place)}
+                  <button
+                    type="button"
+                    class="ui-chip"
+                    data-interactive
+                    aria-pressed={hostPlace === place}
+                    data-variant={hostPlace === place ? "selected" : undefined}
+                    onclick={() => {
+                      hostPlace = place;
+                      hostPage = 0;
+                    }}
+                  >
+                    <span class="mono">{place}</span> <span class="num">{n(count)}</span>
+                  </button>
+                {/each}
+              </div>
+            {/if}
+
+            <div class="host-grid">
+              {#each pagedHosts as item (item.selector)}
+                <a class="host-tile" href={charHref(item.selector, item.font)} title={`${item.selector} (${item.places.join(", ")})`}>
+                  <span class="host-glyph"><Glyph selector={item.selector} /></span>
+                  <span class="host-meta">
+                    <span class="mono muted">{item.selector.replace(/^U\+/, "")}</span>
+                    {#if item.places.length}
+                      <span class="mono muted">{item.places[0]}</span>
+                    {/if}
+                  </span>
+                </a>
+              {/each}
+            </div>
+
+            {#if lastHostPage > 0}
+              <div class="row pager">
+                <button type="button" class="ui-button" data-size="icon" aria-label={t("pager.previous")} disabled={clampedHostPage === 0} onclick={() => (hostPage = clampedHostPage - 1)}>
+                  <Icon name="left" />
+                </button>
+                <span class="num muted">
+                  {t("pager.range", {
+                    from: n(clampedHostPage * HOSTS_PAGE + 1),
+                    to: n(Math.min((clampedHostPage + 1) * HOSTS_PAGE, filteredHosts.length)),
+                    total: n(filteredHosts.length),
+                  })}
+                </span>
+                <button type="button" class="ui-button" data-size="icon" aria-label={t("pager.next")} disabled={clampedHostPage >= lastHostPage} onclick={() => (hostPage = clampedHostPage + 1)}>
+                  <Icon name="right" />
+                </button>
+              </div>
+            {/if}
+          {/if}
+        </section>
+
         <section class="section">
           <div class="section-head">
             <h2>{t("component.library")}</h2>
@@ -299,6 +459,47 @@
     align-items: center;
     gap: var(--ui-space-xs);
     margin-block-start: auto;
+  }
+  .chain-pick {
+    margin-inline-start: auto;
+  }
+  .places {
+    flex-wrap: wrap;
+  }
+  .host-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: var(--ui-space-xs);
+  }
+  .host-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--ui-space-2xs);
+    padding: var(--ui-space-sm) var(--ui-space-xs);
+    border: 1px solid var(--ui-color-border);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-color-surface);
+    color: var(--ui-color-ink);
+    text-decoration: none;
+    transition: border-color var(--ui-duration-fast) var(--ui-ease), background-color var(--ui-duration-fast) var(--ui-ease);
+  }
+  .host-tile:hover {
+    border-color: var(--ui-color-border-strong);
+    background: var(--ui-color-surface-hover);
+  }
+  .host-glyph {
+    font-size: var(--ui-text-2xl);
+    line-height: 1.15;
+  }
+  .host-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-2xs);
+    font-size: var(--ui-text-2xs);
+  }
+  .pager {
+    justify-content: center;
   }
   .basis {
     max-inline-size: 60ch;

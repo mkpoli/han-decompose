@@ -10,12 +10,12 @@
   import Segmented from "../ui/controls/Segmented.svelte";
 
   const PAGE = 48;
-  type Sort = "hosts" | "ref";
+  type Sort = "freq" | "ref";
 
   let selectedChain = $state("");
   let kind = $state<"all" | ComponentKind>("all");
   let basis = $state("all");
-  let sort = $state<Sort>("hosts");
+  let sort = $state<Sort>("freq");
   let filter = $state("");
   let shown = $state(PAGE);
 
@@ -50,19 +50,19 @@
     });
   });
 
-  const bases = $derived([...new Set(items.map((i) => i.form.basis))].sort());
+  const bases = $derived([...new Set(items.map((i) => i.basis).filter((b): b is Exclude<ComponentCard["basis"], ""> => b !== ""))].sort());
   const kinds = $derived([...new Set(items.map((i) => i.kind))]);
 
   const filtered = $derived.by(() => {
     const q = filter.trim().toLowerCase();
     const out = items.filter((item) => {
       if (kind !== "all" && item.kind !== kind) return false;
-      if (basis !== "all" && item.form.basis !== basis) return false;
+      if (basis !== "all" && item.basis !== basis) return false;
       if (q && !item.text.toLowerCase().includes(q) && !item.ref.toLowerCase().includes(q)) return false;
       return true;
     });
-    if (sort === "hosts") {
-      return [...out].sort((a, b) => (b.form.hosts ?? -1) - (a.form.hosts ?? -1) || a.ref.localeCompare(b.ref));
+    if (sort === "freq") {
+      return [...out].sort((a, b) => b.freq - a.freq || a.ref.localeCompare(b.ref));
     }
     return [...out].sort((a, b) => a.ref.localeCompare(b.ref));
   });
@@ -135,7 +135,7 @@
             label={t("library.sort")}
             value={sort}
             options={[
-              { value: "hosts", label: t("component.hosts") },
+              { value: "freq", label: t("filter.frequency") },
               { value: "ref", label: t("filter.ref") },
             ]}
             onchange={(v) => {

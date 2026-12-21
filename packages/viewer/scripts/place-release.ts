@@ -2,8 +2,12 @@
 // checks the asset list against the pinned digest and every asset against the list, and unpacks
 // the archives into the layout of docs/format.md §4.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
+import { buildComponentIndex } from "../src/lib/components.ts";
+import { normalizeFonts, normalizeFormsFile, normalizeLibraryFile, type RawFontsFile, type RawV2FormsFile, type RawV2LibraryFile } from "../src/lib/format2.ts";
+import type { FormsFile, LibraryFile } from "../src/lib/format1";
 
 type Pin = { repo: string; tag: string; assets: string };
 
@@ -58,3 +62,32 @@ const worker = async () => {
 };
 await Promise.all(Array.from({ length: 6 }, worker));
 console.log(`${pin.tag}: ${rows.length} assets placed in dist/data`);
+
+function readJsonFile<T>(relPath: string): T | null {
+  for (const candidate of [relPath, `${relPath}.gz`]) {
+    const full = join(out, candidate);
+    if (!existsSync(full)) continue;
+    const raw = readFileSync(full);
+    const bytes = raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw) : raw;
+    return JSON.parse(new TextDecoder().decode(bytes)) as T;
+  }
+  return null;
+}
+
+// Pre-build compact frequency-ranked component indexes (`dist/data/index/components.<chain>.json`)
+// so the viewer's Component Library loads all normal + unencoded parts in ~50 KB instead of 8+ MB.
+const rawFonts = readJsonFile<RawFontsFile>("fonts.json");
+if (rawFonts) {
+  const { chains } = normalizeFonts(rawFonts);
+  const indexDir = join(out, "index");
+  mkdirSync(indexDir, { recursive: true });
+  for (const chain of Object.keys(chains)) {
+    const rawForms = readJsonFile<FormsFile | RawV2FormsFile>(`forms/${chain}.json`);
+    const rawLib = readJsonFile<LibraryFile | RawV2LibraryFile>(`library/${chain}.json`);
+    const f = rawForms ? normalizeFormsFile(rawForms) : null;
+    const l = rawLib ? normalizeLibraryFile(rawLib) : null;
+    const tuples = buildComponentIndex(f, l);
+    writeFileSync(join(indexDir, `components.${chain}.json`), JSON.stringify(tuples));
+    console.log(`index/components.${chain}.json: ${tuples.length} components`);
+  }
+}
