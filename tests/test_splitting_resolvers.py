@@ -91,7 +91,64 @@ def test_compound_boundary_fused_edge_dot_rejects_piece_and_recovers_via_subpiec
 
     rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=True)
     assert len(rows) == 1 and rows[0]["chosen"] is True
-    assert rows[0]["method"]["grain"] == "subpiece"
-    fish_cut = next(c for c in rows[0]["cuts"] if c["class"] == "u:9B5A")
+    assert rows[0]["method"]["grain"] in ("contour", "subpiece")
+
+    sub_rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, grain="subpiece")
+    assert len(sub_rows) == 1 and sub_rows[0]["chosen"] is True
+    assert sub_rows[0]["method"]["grain"] == "subpiece"
+    fish_cut = next(c for c in sub_rows[0]["cuts"] if c["class"] == "u:9B5A")
     assert "outline" in fish_cut
+
+
+def test_contour_first_cascade_resolves_unmerged_stroke_fusions() -> None:
+    """Noto Sans 鼇 (U+9F07, ⿱敖黽) and 䆠 (U+41A0, ⿱穴臣) have unmerged stroke contours;
+    contour-first cascade resolves them cleanly with exact font contours instead of bad neck cuts."""
+    table, drawing = _cached_table(), _cached_drawing()
+    for cp, ch in (("U+9F07", "鼇"), ("U+41A0", "䆠"), ("U+420A", "䈊")):
+        glyph = drawing.glyph(cp)
+        desc = table.first(ch)
+        assert glyph is not None and desc is not None
+        rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=True)
+        assert len(rows) == 1 and rows[0]["chosen"] is True
+        assert rows[0]["method"]["grain"] == "contour"
+        assert rows[0]["evidence"]["redrawn"] >= 0.60
+
+
+def test_stretched_component_soft_likeness_rescue() -> None:
+    """䞰 (U+47B0, ⿺走赤) has a stretched 走 boat whose strict likeness is 0.27 but soft likeness
+    is 0.45 alongside a strong 0.65 赤 match; bounded soft-likeness rescue accepts the clean split."""
+    table, drawing = _cached_table(), _cached_drawing()
+    glyph = drawing.glyph("U+47B0")
+    desc = table.first("䞰")
+    assert glyph is not None and desc is not None
+    rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=True)
+    assert len(rows) == 1 and rows[0]["chosen"] is True
+    assert rows[0]["method"]["grain"] == "piece"
+
+
+def test_unlike_whole_retry_rejects_marginal_contour_scramble() -> None:
+    """差 (U+5DEE, ⿸⺶工) fails piece-grain with unlike-whole (0.40); contour retry must not
+    accept a marginal 0.45 contour-scrambled reading."""
+    table, drawing = _cached_table(), _cached_drawing()
+    glyph = drawing.glyph("U+5DEE")
+    desc = table.first("差")
+    assert glyph is not None and desc is not None
+    with pytest.raises(deal.Skipped) as skipped:
+        deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=True)
+    assert skipped.value.code == "unlike-whole"
+
+
+def test_area_balanced_subpiece_resolves_plangothic_fused_glyph() -> None:
+    """Plangothic P1 篿 (U+7BFF, ⿱𥫗專) is a single fused static-outline piece with 28 candidate
+    necks; area-balanced ranking surfaces the component-separating neck and resolves it cleanly."""
+    table = _cached_table()
+    ns = _cached_drawing()
+    pg = _cached_drawing("plangothic-p1@2.9.5795")
+    glyph = pg.glyph("U+7BFF")
+    desc = table.first("篿")
+    assert glyph is not None and desc is not None
+    rows = deal.read(glyph, [pg, ns], desc, desc.tree(), table.glyph, allow_subpiece=True)
+    assert len(rows) == 1 and rows[0]["chosen"] is True
+    assert rows[0]["method"]["grain"] == "subpiece"
+    assert rows[0]["evidence"]["redrawn"] >= 0.60
 

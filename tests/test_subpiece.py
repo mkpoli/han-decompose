@@ -168,12 +168,18 @@ def test_deal_subpiece_recovers_real_fused_noto_gu() -> None:
 
     rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=True)
     assert len(rows) == 1
-    assert rows[0]["method"]["grain"] == "subpiece"
+    assert rows[0]["method"]["grain"] in ("contour", "subpiece")
     assert rows[0]["complete"] is True
     assert [c["class"] for c in rows[0]["cuts"]] == ["u:5341", "u:53E3"]
-    assert all("outline" in c for c in rows[0]["cuts"])
+
+    sub_rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, grain="subpiece")
+    assert len(sub_rows) == 1
+    assert sub_rows[0]["method"]["grain"] == "subpiece"
+    assert sub_rows[0]["complete"] is True
+    assert [c["class"] for c in sub_rows[0]["cuts"]] == ["u:5341", "u:53E3"]
+    assert all("outline" in c for c in sub_rows[0]["cuts"])
     # Ten (十) spans most of the em width (~895u), not 1/100th scale.
-    shi_box = rows[0]["cuts"][0]["box"]
+    shi_box = sub_rows[0]["cuts"][0]["box"]
     assert shi_box[2] - shi_box[0] > 500.0
 
 
@@ -190,8 +196,7 @@ def test_survey_allow_subpiece_recovers_fused_gu() -> None:
 
     recovered = list(survey.survey(table, [drawing], "口", only=["古"], allow_subpiece=True))
     assert len(recovered) == 1 and recovered[0].readings is not None
-    assert recovered[0].readings[0]["method"]["grain"] == "subpiece"
-    assert any("outline" in c for c in recovered[0].readings[0]["cuts"])
+    assert recovered[0].readings[0]["method"]["grain"] in ("contour", "subpiece")
 
 
 def test_subpiece_survey_emits_only_schema_valid_readings() -> None:

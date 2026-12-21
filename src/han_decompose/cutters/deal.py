@@ -130,9 +130,17 @@ CLASS_FORMS: dict[str, tuple[str, ...]] = {
     "足": ("足", "⻊", "𧾷"),
     "爪": ("爪", "爫"),
     "羊": ("羊", "𦍌", "⺶"),
+    "⺶": ("⺶", "羊", "𦍌"),
     "止": ("止", "𣥂"),
     "疋": ("疋", "𤴓"),
     "又": ("又", "𠂇"),
+    "𭕄": ("𭕄", "⺍", "⺌"),
+    "⺍": ("⺍", "𭕄", "⺌"),
+    "䒑": ("䒑", "丷"),
+    "丷": ("丷", "䒑"),
+    "户": ("户", "戶", "戸"),
+    "戶": ("戶", "户", "戸"),
+    "戸": ("戸", "戶", "户"),
 }
 
 
@@ -635,13 +643,25 @@ class Cutter:
         scored = _score_all(use_soft=False)
         total, lowest, weakest, option = scored[0]
         if lowest < MIN_LIKENESS:
-            if self._used_layout_fallback:
+            rescued = False
+            if lowest >= 0.25 and total >= 0.38 and not self._used_layout_fallback and not self._synthetic_units:
+                soft_marks = [
+                    self.agreement(child, part, soft=True)
+                    for child, part in zip(node.children, option, strict=True)
+                ]
+                soft_known = [mark for mark in soft_marks if mark is not None]
+                soft_held = [mark for mark, own in soft_known if own] or [mark for mark, _ in soft_known]
+                if soft_held and min(soft_held) >= 0.44:
+                    rescued = True
+            if not rescued:
+                if self._used_layout_fallback:
+                    raise Skipped(
+                        "layout-mismatch",
+                        f"no division of {node.text} lays its operands out the way {node.operator} reads",
+                    )
                 raise Skipped(
-                    "layout-mismatch", f"no division of {node.text} lays its operands out the way {node.operator} reads"
+                    "unlike-element", f"a group of pieces does not look like its element in {node.text} ({lowest:.2f})"
                 )
-            raise Skipped(
-                "unlike-element", f"a group of pieces does not look like its element in {node.text} ({lowest:.2f})"
-            )
         if len(scored) > 1 and total - scored[1][0] < MIN_MARGIN:
             tied = [row for row in scored if total - row[0] < MIN_MARGIN and row[1] >= MIN_LIKENESS]
             ranked = sorted(
@@ -708,6 +728,34 @@ def alone(cutter: Cutter, node: Node) -> tuple[Glyph, Drawing] | None:
         return None
     glyph = found[2].glyph(f"U+{ord(char):04X}")
     return (glyph, found[2]) if glyph is not None else None
+
+
+def _best_alone(cutter: Cutter, node: Node, group: Sequence[int]) -> tuple[Glyph, Drawing] | None:
+    """The best-matching `CLASS_FORMS` member's standalone glyph for `group`."""
+    char = cutter.glyph_of(node.text)
+    if char is None:
+        return None
+    members = CLASS_FORMS.get(char, (char,))
+    if len(members) == 1:
+        return alone(cutter, node)
+    actual = cutter.group_print(group)
+    compare = soft_likeness if cutter.grain == "contour" else likeness
+    best_score = -1.0
+    best_pair: tuple[Glyph, Drawing] | None = None
+    for member in members:
+        selector = f"U+{ord(member):04X}"
+        for drawing in cutter.drawings:
+            shape = standing(drawing, selector)
+            if shape is None:
+                continue
+            glyph = drawing.glyph(selector)
+            if glyph is not None and glyph.pieces:
+                score = compare(actual, shape)
+                if score > best_score:
+                    best_score = score
+                    best_pair = (glyph, drawing)
+            break
+    return best_pair if best_pair is not None else alone(cutter, node)
 
 
 def window_count(cutter: Cutter, node: Node, group: Sequence[int]) -> tuple[int, str] | None:
@@ -837,7 +885,7 @@ def redrawn(cutter: Cutter, hands: Sequence[tuple[Node, Sequence[int]]]) -> floa
     alone is put in the box its pieces occupy. None where a component has no glyph to draw."""
     composite: list[G.Path] = []
     for node, group in hands:
-        drawn = alone(cutter, node)
+        drawn = _best_alone(cutter, node, group)
         if drawn is None:
             return None
         composite.extend(G.scaled(drawn[0].pieces, G.box_of([cutter.pieces[index] for index in group])))
@@ -1014,7 +1062,41 @@ def _read_grain(
     return _read_with_cutter(cutter, glyph, description, root, glyph_of, grain, whole=whole, gate=gate, opener=opener)
 
 
-_SUBPIECE_RETRY_CODES = frozenset({"too-few-pieces", "layout-mismatch", "no-enclosure", "unlike-element"})
+_SUBPIECE_RETRY_CODES = frozenset(
+    {"too-few-pieces", "layout-mismatch", "no-enclosure", "unlike-element", "unlike-whole"}
+)
+
+
+def _has_separate_strokes(glyph: Glyph) -> bool:
+    """Whether `glyph.paths` contains more non-nested stroke contours than `glyph.pieces`
+    (distinguishing unmerged-stroke fonts from static merged outlines that only add counter holes)."""
+    paths = glyph.paths
+    if len(paths) <= len(glyph.pieces):
+        return False
+    bounds = [p.bounds for p in paths]
+    areas = [abs(p.area) for p in paths]
+    outer_count = 0
+    for i, path in enumerate(paths):
+        sb, sa = bounds[i], areas[i]
+        if sb is None or sa < G.EPS_AREA:
+            continue
+        min_area = 0.98 * sa - 1e-6
+        nested = False
+        for j, other in enumerate(paths):
+            if i == j or areas[j] < min_area:
+                continue
+            lb = bounds[j]
+            if lb is None:
+                continue
+            if sb[0] >= lb[0] - 1.0 and sb[2] <= lb[2] + 1.0 and sb[1] >= lb[1] - 1.0 and sb[3] <= lb[3] + 1.0:
+                if G.inside(path, other):
+                    nested = True
+                    break
+        if not nested:
+            outer_count += 1
+            if outer_count > len(glyph.pieces):
+                return True
+    return False
 
 
 def _clone_tree(node: Node) -> Node:
@@ -1092,7 +1174,7 @@ def _read_subpiece(
     gate: Gate | None = None,
     opener: Opener | None = None,
     *,
-    max_splits: int = 6,
+    max_splits: int = 10,
     max_cuts: int = 2,
     beam: int = 8,
 ) -> list[Json]:
@@ -1248,30 +1330,46 @@ def read(
         )
     except Skipped as error:
         if allow_subpiece and error.code in _SUBPIECE_RETRY_CODES:
+            is_unlike_whole = error.code == "unlike-whole"
+
+            def _retry_ok(rows: list[Json]) -> bool:
+                if not is_unlike_whole:
+                    return True
+                ev = rows[0].get("evidence") or {}
+                red = ev.get("redrawn")
+                return isinstance(red, (int, float)) and float(red) >= 0.48
+
+            # When the font retains unmerged stroke contours (`_has_separate_strokes`), try exact
+            # `contour` grain before inventing synthetic neck cuts; fall back to `subpiece` if
+            # strokes are still fused within a single contour.
+            if (
+                resolved == "piece"
+                and len(leaves(root)) <= len(glyph.paths) <= 32
+                and _has_separate_strokes(glyph)
+            ):
+                try:
+                    rows = _read_grain(
+                        glyph,
+                        drawings,
+                        description,
+                        _clone_tree(root),
+                        glyph_of,
+                        "contour",
+                        whole=whole,
+                        gate=gate,
+                        opener=opener,
+                    )
+                    if _retry_ok(rows):
+                        return rows
+                except Skipped:
+                    pass
             try:
-                return _read_subpiece(
+                rows = _read_subpiece(
                     glyph, drawings, description, _clone_tree(root), glyph_of, whole=whole, gate=gate, opener=opener
                 )
+                if _retry_ok(rows):
+                    return rows
             except Skipped:
-                if (
-                    error.code == "too-few-pieces"
-                    and resolved == "piece"
-                    and len(glyph.paths) > len(glyph.pieces)
-                    and len(leaves(root)) <= len(glyph.paths) <= 16
-                ):
-                    try:
-                        return _read_grain(
-                            glyph,
-                            drawings,
-                            description,
-                            _clone_tree(root),
-                            glyph_of,
-                            "contour",
-                            whole=whole,
-                            gate=gate,
-                            opener=opener,
-                        )
-                    except Skipped:
-                        pass
-                raise error from None
+                pass
+            raise error from None
         raise
