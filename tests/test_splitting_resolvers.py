@@ -211,18 +211,25 @@ def test_relaxed_overlap_fallback_resolves_sweeping_hooks_without_regressing_jue
 
 
 def test_hole_bridge_subpiece_resolves_fused_counter_loops() -> None:
-    """2-chord hole-to-outer bridge cuts resolve Plangothic fused loops 巻 (U+5DFB, ⿱龹己),
-    善 (U+5584, ⿳羊䒑口), and 養 (U+990A, ⿱𦍌食) while keeping 篿 (U+7BFF) rejected."""
+    """Notch-anchored, symmetric 2-chord hole-bridge cuts resolve Plangothic 巻 (U+5DFB, ⿱龹己)
+    cleanly while rejecting asymmetric half-hole / mid-stroke cuts on 善 (U+5584), 養 (U+990A),
+    and 篿 (U+7BFF)."""
     table = _cached_table()
     ns = _cached_drawing()
     pg = _cached_drawing("plangothic-p1@2.9.5795")
 
-    for cp, ch in (("U+5DFB", "巻"), ("U+5584", "善"), ("U+990A", "養")):
-        g = pg.glyph(cp)
-        d = table.first(ch)
-        assert g is not None and d is not None
-        rows = deal.read(g, [pg, ns], d, d.tree(), table.glyph, allow_subpiece=True)
-        assert len(rows) == 1 and rows[0]["chosen"] is True
-        assert rows[0]["method"]["grain"] == "subpiece"
-        assert rows[0]["evidence"]["redrawn"] >= 0.48
+    g = pg.glyph("U+5DFB")
+    d = table.first("巻")
+    assert g is not None and d is not None
+    rows = deal.read(g, [pg, ns], d, d.tree(), table.glyph, allow_subpiece=True)
+    assert len(rows) == 1 and rows[0]["chosen"] is True
+    assert rows[0]["method"]["grain"] == "subpiece"
+    assert rows[0]["evidence"]["redrawn"] >= 0.55
+
+    for cp, ch in (("U+5584", "善"), ("U+990A", "養")):
+        g_bad = pg.glyph(cp)
+        d_bad = table.first(ch)
+        assert g_bad is not None and d_bad is not None
+        with pytest.raises(deal.Skipped):
+            deal.read(g_bad, [pg, ns], d_bad, d_bad.tree(), table.glyph, allow_subpiece=True)
 

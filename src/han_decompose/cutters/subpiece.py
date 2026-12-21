@@ -774,6 +774,57 @@ def split_at_chords(
     if len(parts) < 2:
         return None
 
+    # Reattach each chord's two half-slivers so the multi-chord split is watertight.
+    part_bounds = [p.bounds for p in parts]
+    part_edges: list[G.Array | None] = [None] * len(parts)
+    for (p0, p1), slit in zip(chords, slits, strict=True):
+        try:
+            sliver = pathops.op(piece, slit, pathops.PathOp.INTERSECTION)
+            sliver.simplify()
+        except pathops.PathOpsError:
+            continue
+        if abs(sliver.area) <= 1e-3:
+            continue
+        dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+        length = math.hypot(dx, dy)
+        ux, uy = dx / length, dy / length
+        nx, ny = -uy, ux
+        ax, ay = p0[0] - SLIT_EXTEND * ux, p0[1] - SLIT_EXTEND * uy
+        bx, by = p1[0] + SLIT_EXTEND * ux, p1[1] + SLIT_EXTEND * uy
+        hw = SLIT_HALF_WIDTH
+        pos_strip = _quad_path([(ax, ay), (bx, by), (bx + hw * nx, by + hw * ny), (ax + hw * nx, ay + hw * ny)])
+        neg_strip = _quad_path([(ax - hw * nx, ay - hw * ny), (bx - hw * nx, by - hw * ny), (bx, by), (ax, ay)])
+        mx, my = 0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])
+        for sign, strip in ((1.0, pos_strip), (-1.0, neg_strip)):
+            try:
+                half = pathops.op(sliver, strip, pathops.PathOp.INTERSECTION)
+                half.simplify()
+            except pathops.PathOpsError:
+                continue
+            if abs(half.area) <= 1e-3:
+                continue
+            px, py = mx + sign * (hw + 0.6) * nx, my + sign * (hw + 0.6) * ny
+            owner: int | None = None
+            for idx, b in enumerate(part_bounds):
+                if b is None or px < b[0] or px > b[2] or py < b[1] or py > b[3]:
+                    continue
+                edges = part_edges[idx]
+                if edges is None:
+                    edges = G.edges_of(parts[idx])
+                    part_edges[idx] = edges
+                if _point_in_edges(px, py, edges):
+                    owner = idx
+                    break
+            if owner is not None:
+                try:
+                    merged = G.union_of([parts[owner], half])
+                    if abs(merged.area) >= abs(parts[owner].area):
+                        parts[owner] = merged
+                        part_bounds[owner] = merged.bounds
+                        part_edges[owner] = None
+                except pathops.PathOpsError:
+                    pass
+
     orig_area = abs(piece.area)
     tol = max(0.02 * orig_area, G.EPS_AREA)
     if abs(sum(abs(p.area) for p in parts) - orig_area) > tol:
@@ -793,10 +844,11 @@ def hole_bridge_candidates(
     piece: G.Path,
     *,
     max_splits: int = 6,
-    max_length: float = 150.0,
+    max_length: float = 140.0,
 ) -> list[SubPieceSplit]:
-    """Generate up to `max_splits` 2-chord splits connecting an inner hole ring to the outer
-    boundary (separating static-font components fused across a counter loop, e.g. 巻, 善, 養)."""
+    """Generate up to `max_splits` symmetric, outer-notch-anchored 2-chord splits connecting an
+    inner hole ring to the outer boundary (separating static-font components fused across a wide
+    counter loop such as Plangothic 巻, without slicing through asymmetric half-holes like 善/養)."""
     rings = G.rings_of(piece)
     if len(rings) < 2:
         return []
@@ -808,8 +860,11 @@ def hole_bridge_candidates(
     areas = [abs(_signed_area(a)) for a in arrs]
     outer_idx = int(np.argmax(areas))
     outer = arrs[outer_idx]
-    out_step = max(1, len(outer) // 160)
-    out_pts = outer[::out_step]
+    notches = find_notches(outer.tolist())
+    if len(notches) < 2:
+        return []
+    notch_pts = np.array([n.point for n in notches], dtype=np.float64)
+    notch_bis = np.array([n.bisector for n in notches], dtype=np.float64)
     orig_area = abs(piece.area)
 
     scored: list[tuple[float, SubPieceSplit]] = []
@@ -820,32 +875,50 @@ def hole_bridge_candidates(
         h_step = max(1, len(hring) // 48)
         h_pts = hring[::h_step]
         chords: list[tuple[float, tuple[float, float], tuple[float, float]]] = []
-        for hp in h_pts:
-            dists = np.hypot(out_pts[:, 0] - hp[0], out_pts[:, 1] - hp[1])
+        for ni in range(len(notches)):
+            np_pt = notch_pts[ni]
+            nb = notch_bis[ni]
+            dists = np.hypot(h_pts[:, 0] - np_pt[0], h_pts[:, 1] - np_pt[1])
             j = int(np.argmin(dists))
             dist = float(dists[j])
-            if MIN_NECK_LENGTH <= dist <= max_length:
-                p0 = (float(hp[0]), float(hp[1]))
-                p1 = (float(out_pts[j, 0]), float(out_pts[j, 1]))
-                if _chord_inside_index(p0, p1, edge_index):
-                    chords.append((dist, p0, p1))
+            if not (MIN_NECK_LENGTH <= dist <= max_length):
+                continue
+            dx = float(h_pts[j, 0] - np_pt[0])
+            dy = float(h_pts[j, 1] - np_pt[1])
+            align = (dx * float(nb[0]) + dy * float(nb[1])) / dist
+            if align < 0.25:
+                continue
+            p0 = (float(np_pt[0]), float(np_pt[1]))
+            p1 = (float(h_pts[j, 0]), float(h_pts[j, 1]))
+            if _chord_inside_index(p0, p1, edge_index):
+                chords.append((dist / (0.6 + 0.4 * align), p0, p1))
         chords.sort(key=lambda item: item[0])
         kept: list[tuple[float, tuple[float, float], tuple[float, float]]] = []
-        for dist, p0, p1 in chords:
-            if all(math.hypot(p0[0] - k[1][0], p0[1] - k[1][1]) > 50.0 for k in kept):
-                kept.append((dist, p0, p1))
+        for sc, p0, p1 in chords:
+            if all(math.hypot(p1[0] - k[2][0], p1[1] - k[2][1]) > 50.0 for k in kept):
+                kept.append((sc, p0, p1))
             if len(kept) >= 6:
                 break
         for a in range(len(kept)):
             for b in range(a + 1, len(kept)):
-                parts = split_at_chords(piece, [(kept[a][1], kept[a][2]), (kept[b][1], kept[b][2])])
+                _, a0, a1 = kept[a]
+                _, b0, b1 = kept[b]
+                # Require a wide, roughly collinear pair (horizontal or vertical band) so asymmetric
+                # half-holes (善) and diagonal stroke-chopping pairs (養) are rejected.
+                amx, amy = 0.5 * (a0[0] + a1[0]), 0.5 * (a0[1] + a1[1])
+                bmx, bmy = 0.5 * (b0[0] + b1[0]), 0.5 * (b0[1] + b1[1])
+                horiz_pair = abs(a1[0] - b1[0]) >= 220.0 and abs(amy - bmy) <= 40.0
+                vert_pair = abs(a1[1] - b1[1]) >= 220.0 and abs(amx - bmx) <= 40.0
+                if not (horiz_pair or vert_pair):
+                    continue
+                parts = split_at_chords(piece, [(a0, a1), (b0, b1)])
                 if parts is None or min(abs(p.area) for p in parts) < 0.04 * orig_area:
                     continue
                 sig = tuple(tuple(int(round(v / 10.0)) for v in p.bounds) for p in parts)
                 if sig in seen_sigs:
                     continue
                 seen_sigs.add(sig)
-                scored.append((kept[a][0] + kept[b][0], SubPieceSplit((kept[a][1], kept[a][2]), parts)))
+                scored.append((kept[a][0] + kept[b][0], SubPieceSplit((a0, a1), parts)))
     scored.sort(key=lambda item: item[0])
     return [split for _, split in scored[:max_splits]]
 

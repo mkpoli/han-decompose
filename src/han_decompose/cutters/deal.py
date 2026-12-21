@@ -1447,7 +1447,7 @@ def _read_subpiece(
                 ev = rows[0].get("evidence") or {}
                 lik = float(ev.get("likeness", 0.0))
                 red = float(ev.get("redrawn", 1.0))
-                if lik < 0.36 or red < 0.48 or not _verify_subpiece_rows(glyph, rows):
+                if lik < 0.50 or red < 0.55 or not _verify_subpiece_rows(glyph, rows):
                     continue
                 all_accepted = all(bool(r.get("chosen", False)) for r in rows)
                 rank = (all_accepted, -max_cuts - 1, red)
