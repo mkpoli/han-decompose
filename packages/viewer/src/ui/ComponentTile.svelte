@@ -37,7 +37,7 @@
   });
 
   $effect(() => {
-    const cutId = item.form.cut;
+    const cutId = item.sampleCut;
     if (!visible || !cutId) return;
     let alive = true;
     void resolveCut(cutId).then((res) => {
@@ -64,8 +64,8 @@
   </span>
   <span class="meta">
     <span class="label"><ComponentLabel ref={item.ref} text={item.text} plain /></span>
-    {#if item.form.hosts !== undefined}
-      <span class="hosts num muted">{n(item.form.hosts)}</span>
+    {#if item.freq > 0}
+      <span class="hosts num muted">{n(item.freq)}</span>
     {/if}
   </span>
 </a>
