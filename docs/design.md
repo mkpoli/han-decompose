@@ -274,6 +274,25 @@ names. Styles are read off the glyph:
 3. Cuts that match no reference are clustered per class and design; a cluster gets a style once a
    reviewer names it, tier `reviewed`.
 
+**Structure-conditioned variants.** A component's visual form can depend on its structural slot
+(`place`) beyond the linear `L`, `C`, `R`, `T`, `M`, `B` radical forms in `cjkvi-variants`.
+Operator-indexed enclosure slots (`⿴0/1`, `⿵0/1`, `⿶0/1`, `⿷0/1`, `⿸0/1`, `⿹0/1`, `⿺0/1`,
+`⿼0/1`, `⿽0/1`, `⿻0/1`) carry their own conditional forms:
+
+| Place | Examples | Conditional shape |
+|---|---|---|
+| `L`, `R`, `T`, `B` | `示 → 礻` (`L`), `刀 → 刂` (`R`), `竹 → 𥫗` (`T`), `火 → 灬` (`B`) | Linear positional radical forms from `positional-form` rows; rows without a place never fold automatically |
+| `⿺0` | `走`, `米`, `克`, `电`, `尺`, `爪`, `毛`; kin-grafted `足`, `麥` | Lower-left enclosing sweep extending beneath operand 1 (`走` in `超`, `趙`, `趄`) |
+| `⿸0` | `虍` | Widened upper-left hood seating operand 1 (`虍` in `慮`, `虜`, `虞`) |
+| `⿵0` | `乃`, `冂`, `齊`, `齐`, `网` | Upper frame with compressed internal strokes leaving a lower opening (`齊` in `齎`, `齐` in `斎`) |
+| `⿹0`, `⿹1` | `戈`, `弋`, `戋`, `㦮` at `⿹0`; inner operands at `⿹1` | Widened right-top sweep at `⿹0` (`戴`, `貳`); rising bottom horizontal on the enclosed operand at `⿹1` (`工` in `式`) |
+
+Because `library/<design>.json.gz` indexes cuts by `(class, style, place)`, reference comparison
+and `usual` box statistics stay conditioned on `place`. A cut of `走` at `⿺0` or `虍` at `⿸0`
+is compared against cuts and donors at that same enclosure slot rather than against the standalone
+glyph, keeping `han-decompose`'s cut libraries aligned with `han-compose`'s conditional form
+selection (`docs/design/conditional-variants.md`).
+
 **示, worked through.** ids-input checked 193 characters whose sources write `⿰示…` against MingLiU
 ExtB glyphs: 185 draw 礻, seven draw 𱍐 (𥘦 𥘽 𥙌 𥙝 𥙼 𥛖 𥜟) and 𢼗 draws the full 示
 (ids-input PR #832, 2026-11-09). Cutting their left operands met three row problems (PR #848,
