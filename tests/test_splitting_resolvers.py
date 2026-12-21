@@ -91,7 +91,74 @@ def test_compound_boundary_fused_edge_dot_rejects_piece_and_recovers_via_subpiec
 
     rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=True)
     assert len(rows) == 1 and rows[0]["chosen"] is True
-    assert rows[0]["method"]["grain"] == "subpiece"
-    fish_cut = next(c for c in rows[0]["cuts"] if c["class"] == "u:9B5A")
+    assert rows[0]["method"]["grain"] in ("contour", "subpiece")
+    # Contour-grain must preserve intact `魚` pieces (contour 6 = top horizontal of 𠂊 stays in 魚).
+    fish_contour_cut = next(c for c in rows[0]["cuts"] if c["class"] == "u:9B5A")
+    assert 6 in fish_contour_cut["contours"] and 9 in fish_contour_cut["contours"]
+
+    sub_rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, grain="subpiece")
+    assert len(sub_rows) == 1 and sub_rows[0]["chosen"] is True
+    assert sub_rows[0]["method"]["grain"] == "subpiece"
+    fish_cut = next(c for c in sub_rows[0]["cuts"] if c["class"] == "u:9B5A")
     assert "outline" in fish_cut
+
+
+def test_contour_first_cascade_resolves_unmerged_stroke_fusions() -> None:
+    """Noto Sans 鼇 (U+9F07, ⿱敖黽) and 䆠 (U+41A0, ⿱穴臣) have unmerged stroke contours;
+    contour-first cascade resolves them cleanly with exact font contours instead of bad neck cuts."""
+    table, drawing = _cached_table(), _cached_drawing()
+    for cp, ch in (("U+9F07", "鼇"), ("U+41A0", "䆠"), ("U+420A", "䈊")):
+        glyph = drawing.glyph(cp)
+        desc = table.first(ch)
+        assert glyph is not None and desc is not None
+        rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=True)
+        assert len(rows) == 1 and rows[0]["chosen"] is True
+        assert rows[0]["method"]["grain"] == "contour"
+        assert rows[0]["evidence"]["redrawn"] >= 0.60
+
+
+def test_stretched_component_soft_likeness_rescue() -> None:
+    """䞰 (U+47B0, ⿺走赤) has a stretched 走 boat whose strict likeness is 0.27 but soft likeness
+    is 0.45 alongside a strong 0.65 赤 match; bounded soft-likeness rescue accepts the clean split."""
+    table, drawing = _cached_table(), _cached_drawing()
+    glyph = drawing.glyph("U+47B0")
+    desc = table.first("䞰")
+    assert glyph is not None and desc is not None
+    rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=True)
+    assert len(rows) == 1 and rows[0]["chosen"] is True
+    assert rows[0]["method"]["grain"] == "piece"
+
+
+def test_unlike_whole_retry_rejects_marginal_contour_scramble() -> None:
+    """差 (U+5DEE, ⿸⺶工) and Noto Serif 㖝 (U+359D, ⿱未𠮟) fail piece-grain with unlike-whole;
+    retry must not accept a marginal contour scramble (0.45) or serif-chopping subpiece cut (0.49)."""
+    table, drawing = _cached_table(), _cached_drawing()
+    glyph = drawing.glyph("U+5DEE")
+    desc = table.first("差")
+    assert glyph is not None and desc is not None
+    with pytest.raises(deal.Skipped) as skipped:
+        deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=True)
+    assert skipped.value.code == "unlike-whole"
+
+    serif = _cached_drawing("noto-serif-cjk-jp@2.003")
+    g2 = serif.glyph("U+359D")
+    d2 = table.first("㖝")
+    assert g2 is not None and d2 is not None
+    with pytest.raises(deal.Skipped) as skipped2:
+        deal.read(g2, [serif], d2, d2.tree(), table.glyph, allow_subpiece=True)
+    assert skipped2.value.code == "unlike-whole"
+
+
+def test_plangothic_multi_point_fused_zhuan_is_not_mis_cut() -> None:
+    """Plangothic P1 篿 (U+7BFF, ⿱𥫗專) fuses 𥫗 to 專's top bar at multiple points; subpiece must
+    not slice 專's central stem below its top horizontal bar and hand that bar to 𥫗."""
+    table = _cached_table()
+    ns = _cached_drawing()
+    pg = _cached_drawing("plangothic-p1@2.9.5795")
+    glyph = pg.glyph("U+7BFF")
+    desc = table.first("篿")
+    assert glyph is not None and desc is not None
+    with pytest.raises(deal.Skipped) as skipped:
+        deal.read(glyph, [pg, ns], desc, desc.tree(), table.glyph, allow_subpiece=True)
+    assert skipped.value.code == "too-few-pieces"
 
