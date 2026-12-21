@@ -11,6 +11,7 @@
     base = "ink",
     paints = [],
     hot = null,
+    hotIds = null,
     onhot,
     label,
   }: {
@@ -19,9 +20,13 @@
     base?: "ink" | "faint" | "none";
     paints?: Paint[];
     hot?: string | null;
+    hotIds?: ReadonlySet<string> | null;
     onhot?: (id: string | null) => void;
     label?: string;
   } = $props();
+
+  const isHot = (id: string): boolean => (hotIds ? hotIds.has(id) : hot === id);
+  const anyHot = $derived(hotIds ? hotIds.size > 0 : hot !== null);
 
   const uid = $props.id();
   const hatch = `${uid}-hatch`;
@@ -47,8 +52,8 @@
       d={shape.d}
       class="paint"
       class:refused={shape.refused}
-      class:dim={hot !== null && hot !== shape.id}
-      class:hot={hot === shape.id}
+      class:dim={anyHot && !isHot(shape.id)}
+      class:hot={isHot(shape.id)}
       style:fill={shape.refused ? `url(#${hatch})` : (shape.colour ?? "currentColor")}
       onpointerenter={() => onhot?.(shape.id)}
       onpointerleave={() => onhot?.(null)}

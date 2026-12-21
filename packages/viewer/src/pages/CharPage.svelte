@@ -139,10 +139,11 @@
             </div>
             {#each visibleSources as source (source)}
               {@const cell = row.cells.find((c) => c.source === source)}
+              {@const siblingReadings = row.cells.flatMap((c) => c.readings)}
               <div class="cell">
                 <h3 class="source" title={sourceOf(rel, source)?.name}>{source}</h3>
                 {#each cell?.readings ?? [] as reading, idx (`${reading.description}|${reading.method.name}|${(reading.layer ?? []).join("~")}|${idx}`)}
-                  <ReadingCard {reading} glyph={row.glyph} />
+                  <ReadingCard {reading} glyph={row.glyph} {siblingReadings} />
                 {/each}
                 {#each cell?.skipped ?? [] as skipped, idx (`${skipped.description}|${skipped.reason.code}|${idx}`)}
                   <SkippedCard {skipped} />
