@@ -715,13 +715,10 @@ def subpiece_candidates(
     max_splits: int = 8,
     max_length: float = MAX_NECK_LENGTH,
 ) -> list[SubPieceSplit]:
-    """Generate up to `max_splits` distinct watertight sub-piece splits of a fused `piece`,
-    prioritizing component-sized splits over tiny tip/serif chips."""
+    """Generate up to `max_splits` distinct watertight sub-piece splits of a fused `piece`."""
     necks = candidate_necks(piece, max_length=max_length)
-    orig_area = max(abs(piece.area), 1.0)
-    scored: list[tuple[float, SubPieceSplit]] = []
+    out: list[SubPieceSplit] = []
     seen_sigs: set[tuple[tuple[int, ...], ...]] = set()
-    budget = max(max_splits * 2, max_splits + 4)
     for neck in necks:
         parts = split_at_chord(piece, neck.p0, neck.p1)
         if parts is None:
@@ -730,14 +727,10 @@ def subpiece_candidates(
         if sig in seen_sigs:
             continue
         seen_sigs.add(sig)
-        min_frac = min(abs(p.area) for p in parts) / orig_area
-        # Penalize tiny tip/serif slivers (< 4% of piece area) so real component junctions rank first.
-        penalty = 2.5 if min_frac < 0.04 else (1.35 if min_frac < 0.08 else 1.0)
-        scored.append((neck.score * penalty, SubPieceSplit((neck.p0, neck.p1), parts)))
-        if len(scored) >= budget:
+        out.append(SubPieceSplit((neck.p0, neck.p1), parts))
+        if len(out) >= max_splits:
             break
-    scored.sort(key=lambda item: item[0])
-    return [split for _, split in scored[:max_splits]]
+    return out
 
 
 def path_to_contours(path: G.Path) -> list[Contour]:

@@ -149,17 +149,16 @@ def test_unlike_whole_retry_rejects_marginal_contour_scramble() -> None:
     assert skipped2.value.code == "unlike-whole"
 
 
-def test_area_balanced_subpiece_resolves_plangothic_fused_glyph() -> None:
-    """Plangothic P1 篿 (U+7BFF, ⿱𥫗專) is a single fused static-outline piece with 28 candidate
-    necks; area-balanced ranking surfaces the component-separating neck and resolves it cleanly."""
+def test_plangothic_multi_point_fused_zhuan_is_not_mis_cut() -> None:
+    """Plangothic P1 篿 (U+7BFF, ⿱𥫗專) fuses 𥫗 to 專's top bar at multiple points; subpiece must
+    not slice 專's central stem below its top horizontal bar and hand that bar to 𥫗."""
     table = _cached_table()
     ns = _cached_drawing()
     pg = _cached_drawing("plangothic-p1@2.9.5795")
     glyph = pg.glyph("U+7BFF")
     desc = table.first("篿")
     assert glyph is not None and desc is not None
-    rows = deal.read(glyph, [pg, ns], desc, desc.tree(), table.glyph, allow_subpiece=True)
-    assert len(rows) == 1 and rows[0]["chosen"] is True
-    assert rows[0]["method"]["grain"] == "subpiece"
-    assert rows[0]["evidence"]["redrawn"] >= 0.60
+    with pytest.raises(deal.Skipped) as skipped:
+        deal.read(glyph, [pg, ns], desc, desc.tree(), table.glyph, allow_subpiece=True)
+    assert skipped.value.code == "too-few-pieces"
 

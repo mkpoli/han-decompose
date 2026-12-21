@@ -1247,7 +1247,7 @@ def _read_subpiece(
     gate: Gate | None = None,
     opener: Opener | None = None,
     *,
-    max_splits: int = 10,
+    max_splits: int = 6,
     max_cuts: int = 2,
     beam: int = 8,
 ) -> list[Json]:
