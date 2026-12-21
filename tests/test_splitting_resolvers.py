@@ -1,0 +1,97 @@
+"""Regression tests for multi-technology splitting resolvers in `cutters/deal.py`."""
+
+from __future__ import annotations
+
+import pytest
+
+from han_decompose import descriptions, pins
+from han_decompose.cutters import deal
+from han_decompose.outline import Face
+from han_decompose.pieces import Drawing
+
+FONT = "noto-sans-cjk-jp@2.004"
+
+
+def _cached_drawing(font_id: str = FONT) -> Drawing:
+    row = pins.font(font_id)
+    try:
+        path = pins.font_path(row, fetch=False)
+    except pins.PinError:
+        pytest.skip(f"{font_id} is not in the local cache")
+    return Drawing(Face(row, path))
+
+
+def _cached_table() -> descriptions.Table:
+    try:
+        return descriptions.table("babelstone")
+    except pins.PinError:
+        pytest.skip("babelstone table is not in the local cache")
+
+
+def test_synthetic_template_resolves_compound_no_reference_glyph() -> None:
+    """㠭 (⿱⿰工工⿰工工) has two compound operands with no standalone glyph; synthetic recursive
+    template composition supplies fingerprints for both ⿰工工 operands and resolves the split."""
+    table, drawing = _cached_table(), _cached_drawing()
+    glyph = drawing.glyph("U+382D")
+    desc = table.first("㠭")
+    assert glyph is not None and desc is not None
+    rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph)
+    assert len(rows) == 1 and rows[0]["chosen"] is True
+    assert len(rows[0]["cuts"]) == 4
+
+
+def test_tiebreak_resolves_ambiguous_reading() -> None:
+    """㒾 (⿱冃施) previously raised `ambiguous`; aspect-ratio + floor + gap tie-breaking resolves it."""
+    table, drawing = _cached_table(), _cached_drawing()
+    glyph = drawing.glyph("U+34BE")
+    desc = table.first("㒾")
+    assert glyph is not None and desc is not None
+    rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph)
+    assert len(rows) == 1 and rows[0]["chosen"] is True
+    assert [c["class"] for c in rows[0]["cuts"]] == ["u:5183", "u:65BD"]
+
+
+def test_contour_fallback_resolves_too_few_pieces_after_subpiece() -> None:
+    """㐁 (⿱一⿻人口) has touching pieces in piece grain; allow_subpiece cascades to contour grain."""
+    table, drawing = _cached_table(), _cached_drawing()
+    glyph = drawing.glyph("U+3401")
+    desc = table.first("㐁")
+    assert glyph is not None and desc is not None
+    rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=True)
+    assert len(rows) == 1 and rows[0]["chosen"] is True
+    assert rows[0]["method"]["grain"] in ("subpiece", "contour")
+
+
+def test_agglomerative_clustering_handles_too_many_pieces_enclosure() -> None:
+    """Enclosures with >12 pieces (too-many-pieces) cluster spatially instead of raising immediately."""
+    table, drawing = _cached_table(), _cached_drawing()
+    # 癴 (⿸疒攣) has >12 pieces in Noto Sans CJK JP; agglomerative clustering reduces it below MOST_DEALS.
+    glyph = drawing.glyph("U+7674")
+    desc = table.first("癴")
+    if glyph is None or desc is None or len(glyph.pieces) <= 12:
+        pytest.skip("Font does not draw 癴 with >12 pieces")
+    cutter = deal.Cutter(glyph, [drawing], table.glyph)
+    clusters = cutter._enclosure_units(list(range(len(glyph.pieces))), 2)
+    assert len(clusters) <= 7
+    assert sorted(i for c in clusters for i in c) == list(range(len(glyph.pieces)))
+
+
+def test_compound_boundary_fused_edge_dot_rejects_piece_and_recovers_via_subpiece() -> None:
+    """Noto Sans CJK JP 㱎 (U+3C4E, ⿰⿱眔魚欠) fuses 魚's fourth 灬 dot into 欠's leg.
+    Piece-grain must reject the corrupt split via `_boundary_leaf` in `fused_edge_dot`, and
+    `allow_subpiece=True` recovers a clean sub-piece cut separating the dot from 欠."""
+    table, drawing = _cached_table(), _cached_drawing()
+    glyph = drawing.glyph("U+3C4E")
+    desc = table.first("㱎")
+    assert glyph is not None and desc is not None
+
+    with pytest.raises(deal.Skipped) as skipped:
+        deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=False)
+    assert skipped.value.code == "unlike-element"
+
+    rows = deal.read(glyph, [drawing], desc, desc.tree(), table.glyph, allow_subpiece=True)
+    assert len(rows) == 1 and rows[0]["chosen"] is True
+    assert rows[0]["method"]["grain"] == "subpiece"
+    fish_cut = next(c for c in rows[0]["cuts"] if c["class"] == "u:9B5A")
+    assert "outline" in fish_cut
+

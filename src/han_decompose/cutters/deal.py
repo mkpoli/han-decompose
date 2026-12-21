@@ -91,11 +91,11 @@ CLASS_FORMS: dict[str, tuple[str, ...]] = {
     "龹": ("龹", "𠔉"),
     "𠔉": ("𠔉", "龹"),
     "示": ("示", "礻", "⺬", "⺭"),
-    "礻": ("礻", "示"),
+    "礻": ("礻", "示", "⺬", "⺭"),
     "水": ("水", "氵"),
     "手": ("手", "扌"),
     "人": ("人", "亻"),
-    "心": ("心", "忄"),
+    "心": ("心", "忄", "⺖"),
     "刀": ("刀", "刂"),
     "犬": ("犬", "犭"),
     "言": ("言", "訁", "讠"),
@@ -104,21 +104,35 @@ CLASS_FORMS: dict[str, tuple[str, ...]] = {
     "衣": ("衣", "衤"),
     "肉": ("肉", "⺼", "月"),
     "月": ("月", "⺼", "⺝"),
-    "玉": ("玉", "𤣩"),
+    "玉": ("玉", "王", "𤣩"),
+    "王": ("王", "玉", "𤣩"),
     "火": ("火", "灬"),
-    "艹": ("艹", "⺾", "⺿"),
+    "艸": ("艸", "艹", "⺾", "⺿"),
+    "艹": ("艹", "艸", "⺾", "⺿"),
     "竹": ("竹", "⺮", "𥫗"),
     "⺮": ("⺮", "竹", "𥫗"),
     "𥫗": ("𥫗", "竹", "⺮"),
     "网": ("网", "罒", "⺲", "⺫"),
-    "罒": ("罒", "⺲", "⺫"),
+    "罒": ("罒", "网", "⺲", "⺫"),
     "几": ("几", "𠘨", "⺇"),
     "辵": ("辵", "辶", "⻌", "⻍"),
-    "辶": ("辶", "⻌", "⻍"),
+    "辶": ("辶", "辵", "⻌", "⻍"),
     "冃": ("冃", "⺜"),
     "邑": ("邑", "阝", "⻏"),
     "阜": ("阜", "阝", "⻖"),
     "阝": ("阝", "⻖", "⻏"),
+    "攴": ("攴", "攵"),
+    "攵": ("攵", "攴"),
+    "老": ("老", "耂"),
+    "耂": ("耂", "老"),
+    "牛": ("牛", "牜"),
+    "牜": ("牜", "牛"),
+    "足": ("足", "⻊", "𧾷"),
+    "爪": ("爪", "爫"),
+    "羊": ("羊", "𦍌", "⺶"),
+    "止": ("止", "𣥂"),
+    "疋": ("疋", "𤴓"),
+    "又": ("又", "𠂇"),
 }
 
 
@@ -227,6 +241,51 @@ def ordered(first: G.Box, second: G.Box, axis: str, max_overlap: float = 0.5) ->
     return overlap < max_overlap * narrower if narrower > 0 else True
 
 
+def _box_gap(a: G.Box, b: G.Box) -> float:
+    """Euclidean distance between two axis-aligned boxes (0 when touching or overlapping)."""
+    dx = max(0.0, a[0] - b[2], b[0] - a[2])
+    dy = max(0.0, a[1] - b[3], b[1] - a[3])
+    return float(np.hypot(dx, dy))
+
+
+def _layout_slots(operator: str, arity: int) -> list[G.Box]:
+    """Canonical y-up [0..1000] operand slots for synthesizing a compound IDS template."""
+    if operator == "⿰":
+        return [(0.0, 0.0, 480.0, 1000.0), (520.0, 0.0, 1000.0, 1000.0)]
+    if operator == "⿲":
+        return [(0.0, 0.0, 310.0, 1000.0), (345.0, 0.0, 655.0, 1000.0), (690.0, 0.0, 1000.0, 1000.0)]
+    if operator == "⿱":
+        return [(0.0, 520.0, 1000.0, 1000.0), (0.0, 0.0, 1000.0, 480.0)]
+    if operator == "⿳":
+        return [(0.0, 690.0, 1000.0, 1000.0), (0.0, 345.0, 1000.0, 655.0), (0.0, 0.0, 1000.0, 310.0)]
+    if operator == "⿴":
+        return [(0.0, 0.0, 1000.0, 1000.0), (220.0, 220.0, 780.0, 780.0)]
+    if operator == "⿵":
+        return [(0.0, 0.0, 1000.0, 1000.0), (220.0, 0.0, 780.0, 720.0)]
+    if operator == "⿶":
+        return [(0.0, 0.0, 1000.0, 1000.0), (220.0, 280.0, 780.0, 1000.0)]
+    if operator == "⿷":
+        return [(0.0, 0.0, 1000.0, 1000.0), (280.0, 220.0, 1000.0, 780.0)]
+    if operator == "⿼":
+        return [(0.0, 0.0, 1000.0, 1000.0), (0.0, 220.0, 720.0, 780.0)]
+    if operator == "⿸":
+        return [(0.0, 0.0, 1000.0, 1000.0), (300.0, 0.0, 1000.0, 700.0)]
+    if operator == "⿹":
+        return [(0.0, 0.0, 1000.0, 1000.0), (0.0, 0.0, 700.0, 700.0)]
+    if operator == "⿺":
+        return [(0.0, 0.0, 1000.0, 1000.0), (300.0, 300.0, 1000.0, 1000.0)]
+    if operator == "⿽":
+        return [(0.0, 0.0, 1000.0, 1000.0), (0.0, 300.0, 700.0, 1000.0)]
+    return [(0.0, 0.0, 1000.0, 1000.0)] * arity
+
+
+def _aspect_similarity(a: G.Box, b: G.Box) -> float:
+    """Agreement in aspect ratio between two boxes, in (0, 1]."""
+    wa, ha = max(a[2] - a[0], 1.0), max(a[3] - a[1], 1.0)
+    wb, hb = max(b[2] - b[0], 1.0), max(b[3] - b[1], 1.0)
+    return float(np.exp(-abs(np.log((wa / ha) / (wb / hb)))))
+
+
 class Cutter:
     """Deals one glyph's pieces (or individual contours at `contour` grain) to the nodes of a
     description.
@@ -265,6 +324,8 @@ class Cutter:
         self._prints: dict[tuple[int, ...], G.Array] = {}
         self._boxes: dict[tuple[int, ...], G.Box] = {}
         self._piece_bounds: list[G.Box] = [p.bounds for p in self.pieces]
+        self._synth_templates: dict[str, tuple[G.Array, bool, G.Box] | None] = {}
+        self._used_layout_fallback = False
         #: The weakest agreement at each node dealt, and the margin it was won by.
         self.marks: list[float] = []
         self.margins: list[float] = []
@@ -318,11 +379,11 @@ class Cutter:
         return self._boxes[key]
 
     def templates(self, text: str) -> list[tuple[G.Array, bool, Drawing]]:
-        """Reference fingerprints for `text`, plus its documented class members at `contour` grain."""
+        """Reference fingerprints for `text`, plus its documented class members."""
         char = self.glyph_of(text)
         if char is None:
             return []
-        members = CLASS_FORMS.get(char, (char,)) if self.grain == "contour" else (char,)
+        members = CLASS_FORMS.get(char, (char,))
         found: list[tuple[G.Array, bool, Drawing]] = []
         for member in members:
             selector = f"U+{ord(member):04X}"
@@ -333,35 +394,121 @@ class Cutter:
                     break
         return found
 
+    def _synthesize_pieces(self, node: Node) -> tuple[list[G.Path], bool] | None:
+        """Recursively synthesize composite paths for a compound IDS node that has no standalone glyph."""
+        char = self.glyph_of(node.text)
+        if char is not None:
+            for member in CLASS_FORMS.get(char, (char,)):
+                selector = f"U+{ord(member):04X}"
+                for idx, drawing in enumerate(self.drawings):
+                    g = drawing.glyph(selector)
+                    if g is not None and g.pieces:
+                        return list(g.pieces), idx == 0
+            return None
+        if node.leaf or not node.operator or not node.children or node.operator in ("⿾", "⿿", "〾", "㇯"):
+            return None
+        slots = _layout_slots(node.operator, len(node.children))
+        composite: list[G.Path] = []
+        all_own = True
+        for child, slot in zip(node.children, slots, strict=True):
+            sub = self._synthesize_pieces(child)
+            if sub is None:
+                return None
+            paths, own = sub
+            all_own = all_own and own
+            composite.extend(G.scaled(paths, slot))
+        return (composite, all_own) if composite else None
+
+    def _synthetic_template(self, node: Node) -> tuple[G.Array, bool, G.Box] | None:
+        if node.leaf:
+            return None
+        key = node.text
+        if key not in self._synth_templates:
+            built = self._synthesize_pieces(node)
+            if built is None:
+                self._synth_templates[key] = None
+            else:
+                paths, own = built
+                box = G.box_of(paths)
+                edges = np.concatenate([G.edges_of(p) for p in paths])
+                self._synth_templates[key] = (fingerprint(edges, box), own, box)
+        return self._synth_templates[key]
+
+    def has_reference(self, node: Node) -> bool:
+        return bool(self.templates(node.text)) or (self._synthetic_template(node) is not None)
+
     def template(self, text: str) -> tuple[G.Array, bool, Drawing] | None:
         """A component as it is drawn alone, from the first font that has it, and whether that is
         the glyph's own font."""
         found = self.templates(text)
         return found[0] if found else None
 
-    def agreement(self, node: Node, group: Sequence[int]) -> tuple[float, bool] | None:
-        """How much a group of units looks like the component (or a documented class member at
-        `contour` grain) it is offered to, and whether the glyph's own font drew the comparison."""
+    def _ref_box(self, node: Node) -> G.Box | None:
+        char = self.glyph_of(node.text)
+        if char is not None:
+            found = self.template(node.text)
+            if found is not None:
+                g = found[2].glyph(f"U+{ord(char):04X}")
+                if g is not None and g.pieces:
+                    return G.box_of(g.pieces)
+        synth = self._synthetic_template(node)
+        return synth[2] if synth is not None else None
+
+    def agreement(self, node: Node, group: Sequence[int], *, soft: bool = False) -> tuple[float, bool] | None:
+        """How much a group of units looks like the component (or a documented class member /
+        synthesized compound template) it is offered to, and whether the glyph's own font drew it."""
         refs = self.templates(node.text)
-        if not refs:
-            return None
         actual = self.group_print(group)
-        compare = soft_likeness if self.grain == "contour" else likeness
-        return max((compare(actual, shape), own) for shape, own, _ in refs)
+        compare = soft_likeness if (soft or self.grain == "contour") else likeness
+        if refs:
+            return max((compare(actual, shape), own) for shape, own, _ in refs)
+        synth = self._synthetic_template(node)
+        if synth is not None:
+            return (compare(actual, synth[0]), synth[1])
+        return None
+
+    def _agglomerative_clusters(self, clusters: list[list[int]], max_clusters: int) -> list[list[int]]:
+        """Merge spatially closest clusters by bounding-box gap until `len(clusters) <= max_clusters`."""
+        cur = [list(c) for c in clusters]
+        boxes = [self.extent(c) for c in cur]
+        while len(cur) > max_clusters:
+            best_i, best_j, best_dist = 0, 1, float("inf")
+            for i in range(len(cur)):
+                bi = boxes[i]
+                for j in range(i + 1, len(cur)):
+                    d = _box_gap(bi, boxes[j])
+                    if d < best_dist:
+                        best_dist = d
+                        best_i, best_j = i, j
+            merged = sorted(cur[best_i] + cur[best_j])
+            cur[best_i] = merged
+            boxes[best_i] = self.extent(merged)
+            del cur[best_j]
+            del boxes[best_j]
+        return cur
 
     def _enclosure_units(self, group: Sequence[int], arity: int) -> list[list[int]]:
-        """At contour grain, collapse non-straddling contours in `group` back to their piece
-        clusters when enumerating every contour subset would exceed `MOST_DEALS`."""
-        if self.grain != "contour" or arity ** len(group) <= MOST_DEALS:
+        """Collapse contours/pieces into spatial clusters when enumerating every subset would
+        exceed `MOST_DEALS`."""
+        if arity ** len(group) <= MOST_DEALS:
             return [[index] for index in group]
-        wanted = set(group)
-        clusters = [sorted(c for c in members if c in wanted) for members in self.glyph.members]
-        clusters = [c for c in clusters if c]
-        assigned = {c for cluster in clusters for c in cluster}
-        for orphan in sorted(wanted - assigned):
-            clusters.append([orphan])
+        if self.grain == "contour":
+            wanted = set(group)
+            clusters = [sorted(c for c in members if c in wanted) for members in self.glyph.members]
+            clusters = [c for c in clusters if c]
+            assigned = {c for cluster in clusters for c in cluster}
+            for orphan in sorted(wanted - assigned):
+                clusters.append([orphan])
+        else:
+            clusters = [[index] for index in group]
         if arity ** len(clusters) > MOST_DEALS:
-            raise Skipped("too-many-pieces", f"covers {count(len(group), 'contour')}, too many to deal out")
+            if self._synthetic_units:
+                raise Skipped("too-many-pieces", f"covers {count(len(group), 'piece')}, too many to deal out")
+            max_k = min(7 if arity == 2 else 5, int(np.floor(np.log(MOST_DEALS) / np.log(arity))))
+            if max_k >= arity and len(clusters) <= 48:
+                clusters = self._agglomerative_clusters(clusters, max_k)
+        if arity ** len(clusters) > MOST_DEALS:
+            raise Skipped("too-many-pieces", f"covers {count(len(group), 'piece')}, too many to deal out")
         return clusters
 
     def candidates(self, node: Node, group: Sequence[int]) -> list[list[list[int]]]:
@@ -369,21 +516,46 @@ class Cutter:
         arity = len(node.children)
         if node.operator in STACKS or node.operator in ROWS:
             if node.operator in STACKS:
-                # Where two pieces sit at the same height, the leftmost reads first.
                 axis = "y"
-                order = sorted(group, key=lambda i: (-sum(self.pieces[i].bounds[1::2]), self.pieces[i].bounds[0]))
+                orders = [
+                    sorted(group, key=lambda i: (-sum(self.pieces[i].bounds[1::2]), self.pieces[i].bounds[0])),
+                    sorted(group, key=lambda i: (-self.pieces[i].bounds[3], self.pieces[i].bounds[0])),
+                    sorted(group, key=lambda i: (-self.pieces[i].bounds[1], self.pieces[i].bounds[0])),
+                ]
             else:
                 axis = "x"
-                order = sorted(group, key=lambda i: (sum(self.pieces[i].bounds[0::2]), -self.pieces[i].bounds[3]))
+                orders = [
+                    sorted(group, key=lambda i: (sum(self.pieces[i].bounds[0::2]), -self.pieces[i].bounds[3])),
+                    sorted(group, key=lambda i: (self.pieces[i].bounds[0], -self.pieces[i].bounds[3])),
+                    sorted(group, key=lambda i: (self.pieces[i].bounds[2], -self.pieces[i].bounds[3])),
+                ]
             max_overlap = 0.78 if self.grain == "contour" else 0.5
-            kept = [
-                option
-                for option in runs(order, arity)
-                if all(
-                    ordered(self.extent(first), self.extent(second), axis, max_overlap)
-                    for first, second in pairwise(option)
-                )
-            ]
+            seen_opts: set[tuple[tuple[int, ...], ...]] = set()
+            kept: list[list[list[int]]] = []
+            for order in orders:
+                for option in runs(order, arity):
+                    key = tuple(tuple(sorted(p)) for p in option)
+                    if key in seen_opts:
+                        continue
+                    if all(
+                        ordered(self.extent(first), self.extent(second), axis, max_overlap)
+                        for first, second in pairwise(option)
+                    ):
+                        seen_opts.add(key)
+                        kept.append(option)
+                if kept:
+                    break
+            # Fallback for interleaved diagonal strokes (e.g. 丿/㇏ crossing midpoint): bounded 2D subset search.
+            if not kept and len(group) >= arity and arity ** len(group) <= 256 and not self._synthetic_units:
+                relaxed = max(max_overlap, 0.68)
+                for option in spreads(list(group), arity):
+                    if all(
+                        ordered(self.extent(first), self.extent(second), axis, relaxed)
+                        for first, second in pairwise(option)
+                    ):
+                        kept.append(option)
+                if kept:
+                    self._used_layout_fallback = True
             if not kept and len(group) >= arity:
                 raise Skipped(
                     "layout-mismatch", f"no division of {node.text} lays its operands out the way {node.operator} reads"
@@ -405,12 +577,33 @@ class Cutter:
             )
         return kept
 
+    def _tiebreak_score(self, node: Node, option: Sequence[Sequence[int]], lowest: float) -> float:
+        """Secondary score for disambiguating near-tied divisions: aspect-ratio agreement + floor + gap."""
+        aspects: list[float] = []
+        for child, part in zip(node.children, option, strict=True):
+            rbox = self._ref_box(child)
+            if rbox is not None:
+                aspects.append(_aspect_similarity(self.extent(part), rbox))
+        aspect_term = (sum(aspects) / len(aspects)) if aspects else 0.5
+        gap_term = 0.0
+        if node.operator in ROWS or node.operator in STACKS:
+            axis = "y" if node.operator in STACKS else "x"
+            low, high = (1, 3) if axis == "y" else (0, 2)
+            gaps: list[float] = []
+            for first, second in pairwise(option):
+                bf, bs = self.extent(first), self.extent(second)
+                sep = (bf[low] - bs[high]) if axis == "y" else (bs[low] - bf[high])
+                gaps.append(float(np.clip(sep / 200.0, -0.5, 0.5)))
+            gap_term = sum(gaps) / len(gaps) if gaps else 0.0
+        return 0.45 * aspect_term + 0.35 * lowest + 0.20 * (0.5 + gap_term)
+
     def best(self, node: Node, group: Sequence[int]) -> list[list[int]]:
         """The division of a node's pieces among its operands that agrees best with them."""
+        self._used_layout_fallback = False
         candidates = self.candidates(node, group)
         if not candidates:
             raise Skipped("too-few-pieces", f"{node.text} has fewer pieces than operands")
-        unknown = [child.text for child in node.children if self.template(child.text) is None]
+        unknown = [child.text for child in node.children if not self.has_reference(child)]
         if len(unknown) > 1:
             raise Skipped(
                 "no-reference-glyph",
@@ -421,30 +614,49 @@ class Cutter:
             if not unfused:
                 raise Skipped("unlike-element", f"an edge dot of {node.text} is fused with its neighbour")
             candidates = unfused
-        # The floor is held against the components the glyph's own font also draws. Where it draws
-        # none of them, the floor falls to all of them. What is recorded is the weakest agreement
-        # of all, borrowed or not.
-        scored = []
-        for option in candidates:
-            marks = [self.agreement(child, part) for child, part in zip(node.children, option, strict=True)]
-            known = [mark for mark in marks if mark is not None]
-            if not known:
-                raise Skipped("no-reference-glyph", f"no glyph to recognise the operands of {node.text} by")
-            held = [mark for mark, own in known if own] or [mark for mark, _ in known]
-            scored.append(
-                (sum(mark for mark, _ in known) / len(known), min(held), min(mark for mark, _ in known), option)
-            )
-        scored.sort(key=lambda row: -row[0])
+
+        def _score_all(use_soft: bool) -> list[tuple[float, float, float, list[list[int]]]]:
+            rows_scored: list[tuple[float, float, float, list[list[int]]]] = []
+            for option in candidates:
+                marks = [
+                    self.agreement(child, part, soft=use_soft)
+                    for child, part in zip(node.children, option, strict=True)
+                ]
+                known = [mark for mark in marks if mark is not None]
+                if not known:
+                    raise Skipped("no-reference-glyph", f"no glyph to recognise the operands of {node.text} by")
+                held = [mark for mark, own in known if own] or [mark for mark, _ in known]
+                rows_scored.append(
+                    (sum(mark for mark, _ in known) / len(known), min(held), min(mark for mark, _ in known), option)
+                )
+            rows_scored.sort(key=lambda row: -row[0])
+            return rows_scored
+
+        scored = _score_all(use_soft=False)
         total, lowest, weakest, option = scored[0]
         if lowest < MIN_LIKENESS:
+            if self._used_layout_fallback:
+                raise Skipped(
+                    "layout-mismatch", f"no division of {node.text} lays its operands out the way {node.operator} reads"
+                )
             raise Skipped(
                 "unlike-element", f"a group of pieces does not look like its element in {node.text} ({lowest:.2f})"
             )
         if len(scored) > 1 and total - scored[1][0] < MIN_MARGIN:
-            raise Skipped("ambiguous", f"two readings of {node.text} fit the pieces equally well")
+            tied = [row for row in scored if total - row[0] < MIN_MARGIN and row[1] >= MIN_LIKENESS]
+            ranked = sorted(
+                ((self._tiebreak_score(node, row[3], row[1]), row) for row in tied),
+                key=lambda x: -x[0],
+            )
+            if len(ranked) < 2 or ranked[0][0] - ranked[1][0] < 0.025:
+                raise Skipped("ambiguous", f"two readings of {node.text} fit the pieces equally well")
+            total, lowest, weakest, option = ranked[0][1]
+            margin = ranked[0][0] - ranked[1][0]
+        else:
+            margin = (total - scored[1][0]) if len(scored) > 1 else 0.0
         self.marks.append(weakest)
         if len(scored) > 1:
-            self.margins.append(total - scored[1][0])
+            self.margins.append(margin)
         return option
 
     def cut(
@@ -528,6 +740,19 @@ def _edge_dots(pieces: Sequence[G.Path], box: G.Box, band: Literal["bottom", "to
     return out
 
 
+def _boundary_leaf(node: Node, band: Literal["bottom", "top"], facing: Literal["left", "right"]) -> Node:
+    """Descend into the child of a compound node that sits on the `(band, facing)` corner."""
+    cur = node
+    while not cur.leaf and cur.children:
+        if cur.operator in STACKS:
+            cur = cur.children[-1] if band == "bottom" else cur.children[0]
+        elif cur.operator in ROWS:
+            cur = cur.children[-1] if facing == "right" else cur.children[0]
+        else:
+            break
+    return cur
+
+
 def fused_edge_dot(
     cutter: Cutter,
     node: Node,
@@ -537,8 +762,8 @@ def fused_edge_dot(
     facing: Literal["right", "left"] = "right",
 ) -> bool:
     """Whether `group` is missing a corner dot on its `facing` side in `band` that `neighbour`
-    carries inside the vacated corner (as in Plangothic's 𬵞 ⿰魚𣶒, 𩾨 ⿰凡鳥, and 𨿈 ⿱焦厶)."""
-    drawn = alone(cutter, node)
+    carries inside the vacated corner (as in Plangothic's 𬵞 ⿰魚𣶒, 𩾨 ⿰凡鳥, 𨿈 ⿱焦厶, and Noto's 㱎 ⿰⿱眔魚欠)."""
+    drawn = alone(cutter, _boundary_leaf(node, band, facing))
     if drawn is None or len(drawn[0].pieces) < 4:
         return False
     ref_box = G.box_of(drawn[0].pieces)
@@ -1025,8 +1250,28 @@ def read(
         if allow_subpiece and error.code in _SUBPIECE_RETRY_CODES:
             try:
                 return _read_subpiece(
-                    glyph, drawings, description, root, glyph_of, whole=whole, gate=gate, opener=opener
+                    glyph, drawings, description, _clone_tree(root), glyph_of, whole=whole, gate=gate, opener=opener
                 )
             except Skipped:
+                if (
+                    error.code == "too-few-pieces"
+                    and resolved == "piece"
+                    and len(glyph.paths) > len(glyph.pieces)
+                    and len(leaves(root)) <= len(glyph.paths) <= 16
+                ):
+                    try:
+                        return _read_grain(
+                            glyph,
+                            drawings,
+                            description,
+                            _clone_tree(root),
+                            glyph_of,
+                            "contour",
+                            whole=whole,
+                            gate=gate,
+                            opener=opener,
+                        )
+                    except Skipped:
+                        pass
                 raise error from None
         raise
