@@ -1159,7 +1159,23 @@ def _read_with_cutter(
                 )
     except pathops.PathOpsError as error:
         raise Skipped("does-not-tile", "the outlines of a group of pieces could not be merged") from error
-    return reading.reading(glyph, description, root, "deal", output_grain, cuts, evidence)
+    rows = reading.reading(glyph, description, root, "deal", output_grain, cuts, evidence)
+    if output_grain == "subpiece":
+        for row in rows:
+            row_cuts = row["cuts"]
+            for cut in row_cuts:
+                cpath = tuple(cut["path"])
+                if not cpath or "frame" not in cut:
+                    continue
+                sibs = [other for other in row_cuts if tuple(other["path"])[: len(cpath) - 1] == cpath[:-1]]
+                if any("outline" in other for other in sibs):
+                    cut["frame"] = [
+                        min(other["box"][0] for other in sibs),
+                        min(other["box"][1] for other in sibs),
+                        max(other["box"][2] for other in sibs),
+                        max(other["box"][3] for other in sibs),
+                    ]
+    return rows
 
 
 def _read_grain(
