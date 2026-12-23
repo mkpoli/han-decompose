@@ -56,6 +56,15 @@ CLOSED: dict[str, tuple[str, ...]] = {
 STACKS = ("⿱", "⿳")
 ROWS = ("⿰", "⿲")
 
+#: Split enclosures whose outer component separates into two disconnected bands around the inner
+#: operand rather than a 4-sided frame. Dealing them as a 3-part stack or row and reuniting the
+#: halves avoids matching an empty middle against a compact standalone glyph (e.g. 襃 ⿴衣⿰𠀉呆,
+#: 裏 ⿴衣里, 哀 ⿴衣口, 街 ⿴行圭).
+SPLIT_SURROUNDS: dict[str, tuple[str, str, str]] = {
+    "衣": ("⿳", "亠", "𧘇"),
+    "行": ("⿲", "彳", "亍"),
+}
+
 
 #: What a leaf opens into: the node and the components opened above it give a node with the
 #: component's own operator and operands, or None to leave the leaf whole.
@@ -333,6 +342,7 @@ class Cutter:
         self._boxes: dict[tuple[int, ...], G.Box] = {}
         self._piece_bounds: list[G.Box] = [p.bounds for p in self.pieces]
         self._synth_templates: dict[str, tuple[G.Array, bool, G.Box] | None] = {}
+        self._split_halves: dict[int, tuple[str, list[int], str, list[int]]] = {}
         self._used_layout_fallback = False
         #: The weakest agreement at each node dealt, and the margin it was won by.
         self.marks: list[float] = []
@@ -696,6 +706,22 @@ class Cutter:
 
     def best(self, node: Node, group: Sequence[int]) -> list[list[int]]:
         """The division of a node's pieces among its operands that agrees best with them."""
+        if (
+            node.operator == "⿴"
+            and len(node.children) == 2
+            and node.children[0].leaf
+            and node.children[0].text in SPLIT_SURROUNDS
+        ):
+            split_op, first_part, second_part = SPLIT_SURROUNDS[node.children[0].text]
+            inner = node.children[1]
+            tri = Node(
+                f"{split_op}{first_part}{inner.text}{second_part}",
+                split_op,
+                [Node(first_part), inner, Node(second_part)],
+            )
+            first_grp, inner_grp, second_grp = self.best(tri, group)
+            self._split_halves[id(node.children[0])] = (first_part, first_grp, second_part, second_grp)
+            return [sorted(first_grp + second_grp), inner_grp]
         # At contour grain, preserve intact unfused `glyph.pieces` clusters first so an inner node
         # whose operands are not fused (e.g. `⿱眔魚` inside `U+3C4E 㱎`) never shatters a clean
         # piece and leaks a stroke across the boundary.
@@ -992,6 +1018,15 @@ def redrawn(cutter: Cutter, hands: Sequence[tuple[Node, Sequence[int]]]) -> floa
     alone is put in the box its pieces occupy. None where a component has no glyph to draw."""
     composite: list[G.Path] = []
     for node, group in hands:
+        halves = cutter._split_halves.get(id(node))
+        if halves is not None:
+            first_part, first_grp, second_part, second_grp = halves
+            first_drawn = alone(cutter, Node(first_part))
+            second_drawn = alone(cutter, Node(second_part))
+            if first_drawn is not None and second_drawn is not None:
+                composite.extend(G.scaled(first_drawn[0].pieces, cutter.extent(first_grp)))
+                composite.extend(G.scaled(second_drawn[0].pieces, cutter.extent(second_grp)))
+                continue
         drawn = _best_alone(cutter, node, group)
         if drawn is None:
             return None

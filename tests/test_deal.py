@@ -303,3 +303,32 @@ def test_fused_bottom_dot_skips_plangothic_fish_yuan_and_keeps_clean_hosts() -> 
     mo_rows = deal.read(mo, drawings, mo_desc, mo_desc.tree(), table.glyph)
     assert len(mo_rows) == 1 and mo_rows[0]["chosen"] is True
     assert [cut["class"] for cut in mo_rows[0]["cuts"]] == ["u:9ED1", "u:571F"]
+
+
+def test_split_surround_deals_yi_enclosure_cleanly() -> None:
+    """Split enclosures (⿴衣X) deal as ⿳亠X𧘇 and reunite 亠+𧘇 into 衣 instead of leaking inner
+    operands into 衣 to fill the empty middle (e.g. 襃 ⿴衣⿰𠀉呆, 裏 ⿴衣里)."""
+    table = cached_table()
+    serif = Drawing(pinned_face("noto-serif-cjk-jp@2.003"))
+    bao = serif.glyph("U+8943")
+    assert bao is not None
+    bao_desc = descriptions.Description(subject="襃", source="test", text="⿴衣⿰𠀉呆")
+    for grain in ("piece", "contour"):
+        rows = deal.read(bao, [serif], bao_desc, bao_desc.tree(), table.glyph, grain=grain)
+        cuts = {tuple(cut["path"]): cut for cut in rows[0]["cuts"]}
+        assert cuts[(0,)]["class"] == "u:8863"
+        assert cuts[(1, 0)]["class"] == "u:20009"
+        assert cuts[(1, 1)]["class"] == "u:5446"
+        # 𠀉 stays cleanly on the left (~122..396) and 呆 on the right (~337..951); neither steals 𧘇.
+        assert cuts[(1, 0)]["box"][2] > 350.0
+        assert cuts[(1, 0)]["box"][1] > 200.0
+        assert cuts[(1, 1)]["box"][2] > 900.0
+
+    li = serif.glyph("U+88CF")
+    assert li is not None
+    li_desc = descriptions.Description(subject="裏", source="test", text="⿴衣里")
+    li_rows = deal.read(li, [serif], li_desc, li_desc.tree(), table.glyph, grain="contour")
+    li_cuts = {tuple(cut["path"]): cut for cut in li_rows[0]["cuts"]}
+    assert li_cuts[(0,)]["class"] == "u:8863"
+    assert li_cuts[(1,)]["class"] == "u:91CC"
+    assert li_cuts[(1,)]["box"][1] > 180.0
