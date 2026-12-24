@@ -96,4 +96,12 @@ def test_shapes_refused() -> None:
         kernels.coverage(np.zeros((3, 2)), BOX, 4, 2, False)
     with pytest.raises(ValueError, match="positive"):
         kernels.raster(np.zeros((3, 4)), BOX, 0, 2)
+    for broken in (np.nan, np.inf):
+        edge = np.array([[0.0, 0.0, 0.0, broken]])
+        with pytest.raises(ValueError, match="finite"):
+            kernels.coverage(edge, BOX, 4, 2, False)
+        with pytest.raises(ValueError, match="finite"):
+            kernels.raster(np.zeros((1, 4)), (0.0, 0.0, 1.0, broken), 4, 2)
+        with pytest.raises(ValueError, match="finite"):
+            kernels.nearest(np.zeros((1, 2)), edge[:, 2:])
     assert not G.coverage(G.edges_from_rings([]), BOX, 4, 2).any()

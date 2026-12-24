@@ -7,11 +7,20 @@ use pyo3::prelude::*;
 
 type Box4 = (f64, f64, f64, f64);
 
-fn columns(array: &ArrayView2<'_, f64>, wanted: usize) -> PyResult<()> {
-    if array.ncols() == wanted {
+/// Refuses an array of other than `wanted` columns, or one that holds a NaN or an infinity: an outline
+/// has neither, and no reading of one would mean anything.
+fn checked(array: &ArrayView2<'_, f64>, wanted: usize) -> PyResult<()> {
+    if array.ncols() != wanted {
+        return Err(PyValueError::new_err(format!("expected {wanted} columns, got {}", array.ncols())));
+    }
+    finite(array.iter().all(|v| v.is_finite()))
+}
+
+fn finite(all: bool) -> PyResult<()> {
+    if all {
         return Ok(());
     }
-    Err(PyValueError::new_err(format!("expected {wanted} columns, got {}", array.ncols())))
+    Err(PyValueError::new_err("coordinates must be finite"))
 }
 
 /// The share of `sub` × `sub` samples of each cell that are ink. `edges` yields x0, y0, x1, y1, and `xs`
@@ -63,7 +72,8 @@ fn grid(side: usize, sub: usize) -> PyResult<usize> {
 #[pyfunction]
 fn coverage<'py>(py: Python<'py>, edges: PyReadonlyArray2<'py, f64>, bx: Box4, side: usize, sub: usize, winding: bool) -> PyResult<Bound<'py, PyArray2<f64>>> {
     let edges = edges.as_array();
-    columns(&edges, 4)?;
+    checked(&edges, 4)?;
+    finite([bx.0, bx.1, bx.2, bx.3].iter().all(|v| v.is_finite()))?;
     let fine = grid(side, sub)?;
     let (width, height) = ((bx.2 - bx.0).max(1e-6), (bx.3 - bx.1).max(1e-6));
     let along = |start: f64, length: f64| (0..fine).map(|i| start + length * (i as f64 + 0.5) / fine as f64).collect::<Vec<_>>();
@@ -77,7 +87,8 @@ fn coverage<'py>(py: Python<'py>, edges: PyReadonlyArray2<'py, f64>, bx: Box4, s
 #[pyfunction]
 fn raster<'py>(py: Python<'py>, edges: PyReadonlyArray2<'py, f64>, bx: Box4, side: usize, sub: usize) -> PyResult<Bound<'py, PyArray2<f64>>> {
     let edges = edges.as_array();
-    columns(&edges, 4)?;
+    checked(&edges, 4)?;
+    finite([bx.0, bx.1, bx.2, bx.3].iter().all(|v| v.is_finite()))?;
     let fine = grid(side, sub)?;
     let (width, height) = ((bx.2 - bx.0).max(1e-9), (bx.3 - bx.1).max(1e-9));
     let centres: Vec<f64> = (0..fine).map(|i| (i as f64 + 0.5) / fine as f64).collect();
@@ -147,8 +158,8 @@ fn thin<'py>(py: Python<'py>, mask: PyReadonlyArray2<'py, bool>, rounds: usize) 
 #[pyfunction]
 fn nearest<'py>(py: Python<'py>, points: PyReadonlyArray2<'py, f64>, reference: PyReadonlyArray2<'py, f64>) -> PyResult<Bound<'py, PyArray1<f64>>> {
     let (points, reference) = (points.as_array(), reference.as_array());
-    columns(&points, 2)?;
-    columns(&reference, 2)?;
+    checked(&points, 2)?;
+    checked(&reference, 2)?;
     let to: Vec<(f64, f64)> = reference.rows().into_iter().map(|q| (q[0], q[1])).collect();
     let found: Vec<f64> = points
         .rows()
