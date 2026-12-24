@@ -5,8 +5,7 @@ On the cuts of 山 judged by eye the right ones reach 0.599 at worst and the wro
 best; the limit sits in that gap.
 """
 
-from typing import Any
-
+import han_decompose_kernels as kernels
 import numpy as np
 
 from .. import geometry as G
@@ -76,27 +75,8 @@ def raster(found: list[G.Array], side: int, sub: int = SUB) -> G.Array:
     points = np.vstack(found)
     minx, miny = float(points[:, 0].min()), float(points[:, 1].min())
     maxx, maxy = float(points[:, 0].max()), float(points[:, 1].max())
-    width, height = max(maxx - minx, 1e-9), max(maxy - miny, 1e-9)
-    fine = side * sub
     edges = np.vstack([np.column_stack([ring[:-1], ring[1:]]) for ring in found])
-    x0 = (edges[:, 0] - minx) / width
-    y0 = (edges[:, 1] - miny) / height
-    x1 = (edges[:, 2] - minx) / width
-    y1 = (edges[:, 3] - miny) / height
-    dy = y1 - y0
-    non_horiz = dy != 0.0
-    x0, y0, x1, y1 = x0[non_horiz], y0[non_horiz], x1[non_horiz], y1[non_horiz]
-    slope = (x1 - x0) / dy[non_horiz]
-    centres = (np.arange(fine) + 0.5) / fine
-    grid = np.zeros((fine, fine), dtype=np.uint8)
-    for row, y in enumerate(centres):
-        hit = (y0 > y) != (y1 > y)
-        if not hit.any():
-            continue
-        crossings = np.sort(x0[hit] + slope[hit] * (y - y0[hit]))
-        grid[row] = np.searchsorted(crossings, centres, side="right") % 2
-    out: Any = grid.reshape(side, sub, side, sub).mean(axis=(1, 3))
-    return np.asarray(out, dtype=np.float64)
+    return kernels.raster(edges, (minx, miny, maxx, maxy), side, sub)
 
 
 def mask(ink: G.Path) -> G.Array:

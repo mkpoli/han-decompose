@@ -9,6 +9,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "mkpoli" }]
 dependencies = [
     "fonttools>=4.63",
+    "han-decompose-kernels",
     "httpx>=0.28",
     "jsonschema>=4.23",
     "numpy>=2.1",
@@ -41,6 +42,12 @@ dev = [
 [build-system]
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
+
+[tool.uv.sources]
+han-decompose-kernels = { workspace = true }
+
+[tool.uv.workspace]
+members = ["rust"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/han_decompose"]
