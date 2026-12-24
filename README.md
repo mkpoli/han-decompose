@@ -40,6 +40,8 @@ The builder is a Python package managed with [uv](https://docs.astral.sh/uv/); t
 JavaScript is the package in `packages/format`, managed with [bun](https://bun.sh/) and not
 published to npm.
 
+The cutter's raster, thinning and distance kernels are in Rust (`rust/`), so `uv sync` needs a Rust toolchain.
+
 ```sh
 uv sync
 uv run pytest         # unit tests

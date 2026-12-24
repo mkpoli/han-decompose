@@ -1,0 +1,14 @@
+[project]
+name = "han-decompose-kernels"
+version = "0.0.1"
+description = "The cutter's raster, thinning and distance kernels"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = ["numpy>=2.1"]
+
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "Cargo.lock" }, { file = "src/**/*.rs" }, { file = "*.pyi" }]
