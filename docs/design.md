@@ -520,6 +520,16 @@ and type where one exists.
 member a reviewer names, when the verdict is on the style), `note`, `reviewer`, `at`, `release`. A
 verdict whose `sig` no longer matches the built cut is reported as stale and applies to nothing.
 
+### 2.12 Reviewed examples
+
+`review/examples.tsv`, committed: `glyph`, `component`, `place`, `contours`, `sig`, `note`, `at`. A
+row is a form of a component at a place, as the glyph's contours hold it, that two independent
+blind readings found whole and free of a neighbour's stroke; where they differed a third look
+decided. A dealt cut that is too far from its component drawn alone is held against the rows of
+its design, component and place, under tighter limits, and passes where it passes `skeleton` and
+`filled` against one of them. The checks then name that glyph in `against`. A row whose `sig` is
+not that of its contours stops the build.
+
 ## 3. File format
 
 [`format.md`](format.md) defines the files and `schema/2/han-decompose.schema.json` states the

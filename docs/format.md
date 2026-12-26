@@ -307,7 +307,7 @@ A cut:
 | `frame` | | Box of the parent node's ink. |
 | `gap`, `area`, `ink` | | Distance to the nearest sibling ink, filled area, and summed length of the contours' polygons. |
 | `evidence` | | Scores of the cut: `fit` or `match`, `margin`, `agree`, `reference`, and `referenceGlyph`, the glyph `reference` was measured against. |
-| `checks` | | Per check: `value`, `limit`, `pass`, and `against`, the glyph compared with. A dealt cut has `filled`, `skeleton`, `windows` and `likeness`, the last per class member; a lifted component has the one that decided it, `reference`, `agree` or `single`. |
+| `checks` | | Per check: `value`, `limit`, `pass`, and `against`, the glyph compared with: one that draws the component alone, or, for `filled` and `skeleton`, the glyph a reviewed example of the component at that place is part of. A dealt cut has `filled`, `skeleton`, `windows` and `likeness`, the last per class member; a lifted component has the one that decided it, `reference`, `agree` or `single`. |
 | `calibrated` | | The component whose reviewed labels set the checks' limits, or `false`. |
 | `division` | yes | `source` for a `kage` division, `machine`, `reviewed` or `hand`. |
 | `status` | yes | `accepted`, `refused` (a check failed), `reviewed-right` or `reviewed-wrong`. |
