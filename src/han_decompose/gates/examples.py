@@ -57,6 +57,9 @@ def table() -> dict[tuple[str, str, str], tuple[Example, ...]]:
             example = Example(
                 row["glyph"], row["component"], row["place"], tuple(int(index) for index in row["contours"].split())
             )
+            held = example.contours
+            if not held or held[0] < 0 or list(held) != sorted(set(held)):
+                raise ValueError(f"{example.glyph}: the contours are not ascending indices.")
             if I.sig(example.component, example.contours) != row["sig"]:
                 raise ValueError(f"{example.glyph}: the signature is not that of {example.component} and its contours.")
             design = design_of(example.font)
@@ -67,7 +70,8 @@ def table() -> dict[tuple[str, str, str], tuple[Example, ...]]:
 
 
 def ink(example: Example, drawings: Sequence[Drawing]) -> G.Path | None:
-    """The outline of an example, or None where its font is not among those being read."""
+    """The outline of an example, or None where its font is not among those being read, as when a
+    design is read without all of its files."""
     drawing = next((drawing for drawing in drawings if drawing.id == example.font), None)
     glyph = None if drawing is None else drawing.glyph(I.split_glyph_id(example.glyph)[1])
     if glyph is None or example.contours[-1] >= len(glyph.contours):

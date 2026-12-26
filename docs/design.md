@@ -527,8 +527,10 @@ row is a form of a component at a place, as the glyph's contours hold it, that t
 blind readings found whole and free of a neighbour's stroke; where they differed a third look
 decided. A dealt cut that is too far from its component drawn alone is held against the rows of
 its design, component and place, under tighter limits, and passes where it passes `skeleton` and
-`filled` against one of them. The checks then name that glyph in `against`. A row whose `sig` is
-not that of its contours stops the build.
+`filled` against one of them. The checks then name that glyph in `against`. The rows
+are checked when the first is asked for: contours that do not ascend, or a `sig` that is not that
+of the row's component and contours, stop the build. `sig` does not cover the outline itself; the
+font identifier pins the file it is read from.
 
 ## 3. File format
 
