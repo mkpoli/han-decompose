@@ -25,7 +25,7 @@ from .. import identifiers as I
 from ..descriptions import Description
 from ..ids import Node, leaves, walk
 from ..pieces import Drawing, Glyph
-from ..schema import Json
+from ..schema import Json, place_of
 from ..schema import box as contour_box
 from . import reading, subpiece
 
@@ -345,6 +345,8 @@ class Cutter:
         self._synth_templates: dict[str, tuple[G.Array, bool, G.Box] | None] = {}
         self._split_halves: dict[int, tuple[str, list[int], str, list[int]]] = {}
         self._used_layout_fallback = False
+        #: The place of each node in its parent, known once the tree is dealt.
+        self.places: dict[int, str] = {}
         #: The weakest agreement at each node dealt, and the margin it was won by.
         self.marks: list[float] = []
         self.margins: list[float] = []
@@ -1341,6 +1343,8 @@ def _read_with_cutter(
             ]
         return reading.frame(glyph, [held[other] for other in siblings])
 
+    nodes = {path: node for path, node in walk(root)}
+    cutter.places = {id(node): place_of(nodes, path) for path, node in nodes.items()}
     try:
         cuts = []
         for node, group in hands:
@@ -1650,14 +1654,16 @@ def _read_subpiece(
                     all_accepted = all(bool(r.get("chosen", False)) for r in rows)
                     ev = rows[0].get("evidence") or {}
                     score = float(ev.get("redrawn", ev.get("likeness", 0.0)))
-                    # Once tips are given back a reading may cut no stroke at all. The glyph then needs
-                    # no cut, whatever the gate makes of its components.
+                    # Once tips are given back a reading may cut no stroke at all. Of two the gate
+                    # accepts, that one is right. One the gate refuses may have given a stroke
+                    # to the wrong side, and a cut the gate accepts comes before it.
                     uncut = rows[0]["method"]["grain"] != "subpiece"
-                    rank = (uncut, all_accepted, -depth, score)
+                    rank = (all_accepted, uncut, -depth, score)
                     if rank > best_rank:
                         best_rank = rank
                         best_rows = rows
         # Stop expanding deeper once an uncut or accepted reading is found at this cut depth.
+        # A glyph that comes apart without a cut is not cut in more places to satisfy the gate.
         if best_rank[0] or best_rank[1] or not next_frontier:
             break
         # Keep the top `beam` states with the largest remaining splittable piece for the next cut.
@@ -1713,7 +1719,7 @@ def _read_subpiece(
                 if lik < 0.50 or red < 0.55 or not _verify_subpiece_rows(glyph, rows):
                     continue
                 all_accepted = all(bool(r.get("chosen", False)) for r in rows)
-                rank = (False, all_accepted, -max_cuts - 1, red)
+                rank = (all_accepted, False, -max_cuts - 1, red)
                 if rank > best_rank:
                     best_rank = rank
                     best_rows = rows
