@@ -25,7 +25,7 @@ from .. import identifiers as I
 from ..descriptions import Description
 from ..ids import Node, leaves, walk
 from ..pieces import Drawing, Glyph
-from ..schema import Json
+from ..schema import Json, place_of
 from ..schema import box as contour_box
 from . import reading, subpiece
 
@@ -345,6 +345,8 @@ class Cutter:
         self._synth_templates: dict[str, tuple[G.Array, bool, G.Box] | None] = {}
         self._split_halves: dict[int, tuple[str, list[int], str, list[int]]] = {}
         self._used_layout_fallback = False
+        #: The place of each node in its parent, known once the tree is dealt.
+        self.places: dict[int, str] = {}
         #: The weakest agreement at each node dealt, and the margin it was won by.
         self.marks: list[float] = []
         self.margins: list[float] = []
@@ -1341,6 +1343,8 @@ def _read_with_cutter(
             ]
         return reading.frame(glyph, [held[other] for other in siblings])
 
+    nodes = {path: node for path, node in walk(root)}
+    cutter.places = {id(node): place_of(nodes, path) for path, node in nodes.items()}
     try:
         cuts = []
         for node, group in hands:

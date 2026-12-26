@@ -7,6 +7,9 @@ is measured against every font of the chain that draws the component and keeps i
 The limits were set on 山 in Noto Sans CJK JP and Plangothic: 208 cuts judged by eye (44 wrong,
 164 right) and a sweep that confirmed 55 wrong ones. For any other component, and for 山 in any
 other font, they are borrowed, and the cuts say so.
+
+A cut those checks refuse is held against the reviewed examples of its design, component and place
+(`examples.py`), and passes where it passes both checks against one of them.
 """
 
 from collections.abc import Callable, Sequence
@@ -21,7 +24,7 @@ from ..cutters.deal import Cutter, Gate, Skipped
 from ..ids import Node
 from ..pieces import Drawing
 from ..schema import Json
-from . import filled, skeleton
+from . import examples, filled, skeleton
 
 #: The component whose reviewed cuts set the limits, and the fonts those cuts were read in.
 CALIBRATED_ON = "山"
@@ -52,6 +55,28 @@ class Reference:
     line: G.Array
 
 
+def _prepared(name: str, ink: G.Path) -> Reference:
+    rings = filled.rings(G.commands_of(ink))
+    return Reference(name, filled.raster(rings, filled.SIDE), skeleton.line_from_rings(rings))
+
+
+def reviewed(drawings: Sequence[Drawing], font: str, component: str, place: str) -> list[Reference]:
+    """The reviewed examples of a component at a place in the design of `font`, each named by the
+    glyph it is part of."""
+    found = []
+    for example in examples.table().get((examples.design_of(font) or "", component, place), ()):
+        home = next((drawing for drawing in drawings if drawing.id == example.font), None)
+        if home is None:
+            continue
+        key = ("example", example.glyph, component, place)
+        if key not in home.kept:
+            ink = examples.ink(example, drawings)
+            home.kept[key] = None if ink is None else _prepared(example.glyph, ink)
+        if home.kept[key] is not None:
+            found.append(home.kept[key])
+    return found
+
+
 def references(drawings: Sequence[Drawing], selector: str) -> list[Reference]:
     """The component in every font that draws it alone, in the order of the chain."""
     found = []
@@ -67,29 +92,35 @@ def references(drawings: Sequence[Drawing], selector: str) -> list[Reference]:
                 except pathops.PathOpsError:
                     drawing.kept[key] = None
                 else:
-                    found_rings = filled.rings(G.commands_of(ink))
-                    drawing.kept[key] = Reference(
-                        f"{drawing.id}/{selector}",
-                        filled.raster(found_rings, filled.SIDE),
-                        skeleton.line_from_rings(found_rings),
-                    )
+                    drawing.kept[key] = _prepared(f"{drawing.id}/{selector}", ink)
         if drawing.kept[key] is not None:
             found.append(drawing.kept[key])
     return found
 
 
-def check(ink: G.Path, against: Sequence[Reference]) -> dict[str, Reading]:
+def check(ink: G.Path, against: Sequence[Reference], forms: Sequence[Reference] = ()) -> dict[str, Reading]:
     """Both checks of one cut's ink. The skeleton check charges only for centre line the cut adds;
-    the filled check for any difference of figure."""
+    the filled check for any difference of figure. `forms` are reviewed examples, asked where the
+    component drawn alone refuses the cut; both checks then have to pass against the same one."""
     found_rings = filled.rings(G.commands_of(ink))
     line = skeleton.line_from_rings(found_rings)
     away, glyph = min((skeleton.away(line, reference.line), reference.glyph) for reference in against)
     mask = filled.raster(found_rings, filled.SIDE)
     apart, other = min((1 - filled.iou(mask, reference.mask), reference.glyph) for reference in against)
-    return {
+    alone = {
         "skeleton": _reading(away, skeleton.LIMIT, glyph),
         "filled": _reading(apart, filled.LIMIT, other),
     }
+    if all(row.passes for row in alone.values()):
+        return alone
+    for form in forms:
+        found = {
+            "skeleton": _reading(skeleton.away(line, form.line), examples.SKELETON_LIMIT, form.glyph),
+            "filled": _reading(1 - filled.iou(mask, form.mask), examples.FILLED_LIMIT, form.glyph),
+        }
+        if all(row.passes for row in found.values()):
+            return found
+    return alone
 
 
 def gate(glyph_of: Callable[[str], str | None], only: str | None = None) -> Gate:
@@ -109,7 +140,8 @@ def gate(glyph_of: Callable[[str], str | None], only: str | None = None) -> Gate
             ink = G.union_of([cutter.pieces[index] for index in group])
         except pathops.PathOpsError as error:
             raise Skipped("does-not-tile", "the outlines of a group of pieces could not be merged") from error
-        found = check(ink, against)
+        place = cutter.places.get(id(node), "")
+        found = check(ink, against, reviewed(cutter.drawings, cutter.glyph.font, I.component_of(char), place))
         records = {
             name: {"value": row.value, "limit": row.limit, "against": row.against, "pass": row.passes}
             for name, row in found.items()
