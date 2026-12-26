@@ -1087,17 +1087,39 @@ def _touching(cutter: Cutter, index: int, group: Sequence[int]) -> int | None:
     return None if best is None else best[1]
 
 
-def _is_tip(cutter: Cutter, node: Node, group: Sequence[int], index: int, neighbour: Node, held: Sequence[int]) -> bool:
+def _lies_in(box: G.Box, other: G.Box, operator: str | None) -> float:
+    """The share of `box` that `other` covers, along the axis a row or a stack runs on."""
+    wide = max(0.0, min(box[2], other[2]) - max(box[0], other[0])) / max(box[2] - box[0], 1.0)
+    high = max(0.0, min(box[3], other[3]) - max(box[1], other[1])) / max(box[3] - box[1], 1.0)
+    return wide if operator in ROWS else high if operator in STACKS else wide * high
+
+
+def _is_tip(
+    cutter: Cutter,
+    node: Node,
+    group: Sequence[int],
+    index: int,
+    neighbour: Node,
+    held: Sequence[int],
+    operator: str | None,
+) -> bool:
     """Whether unit `index`, dealt to `node` with the rest of `group`, is the tip of a stroke of the
-    neighbour that holds the units `held`.
+    neighbour that holds the units `held`, where `operator` joins the two.
 
     Likeness of `node` itself is no guide: a tip widens the box of a narrow component (the 木 of
     槬 with the end of 大's bar) and so makes it more like the component drawn alone. The tests are
-    whether the component has more pieces than it has alone, whether the tip lies where it has
-    ink, and whether the neighbour, whose box a tip hardly changes, is spoilt by taking it back."""
+    whether the fused stroke lies among the neighbour's other ink, whether the component has more
+    pieces than it has alone, whether the tip lies where it has ink, and whether the neighbour,
+    whose box a tip hardly changes, is spoilt by taking it back."""
     rest = [other for other in group if other != index]
     drawn = _best_alone(cutter, node, group)
     if not rest or drawn is None:
+        return False
+    # Both ends of a fused stroke may be small beside the components they were dealt to, and each
+    # looks like a tip of the other: the stroke is the one's whose other ink lies around it.
+    fused = cutter.extent([index, *cutter.split_mates(index)])
+    others = [other for other in held if other not in cutter.split_mates(index)]
+    if others and _lies_in(fused, cutter.extent(others), operator) < _lies_in(fused, cutter.extent(rest), operator):
         return False
     share = abs(cutter.pieces[index].area) / sum(abs(cutter.pieces[other].area) for other in rest)
     if share >= TIP_SHARE:
@@ -1150,7 +1172,8 @@ def give_back_tips(
                 if shared is None:
                     continue
                 wide = other[: shared + 1]
-                if not _is_tip(cutter, node, group, index, nodes[wide], below(wide)):
+                joined = nodes[path[:shared]].operator
+                if not _is_tip(cutter, node, group, index, nodes[wide], below(wide), joined):
                     continue
                 drawn = _best_alone(cutter, node, group)
                 if drawn is None or cutter.pieces_held(group) <= len(drawn[0].pieces):
@@ -1493,7 +1516,7 @@ def _read_subpiece(
     if not glyph.tiles:
         raise Skipped("does-not-tile", "the pieces do not add up to the glyph the font draws")
     need = len(leaves(root))
-    best_rank: tuple[bool, int, float] = (False, -max_cuts - 1, -1.0)
+    best_rank: tuple[bool, bool, int, float] = (False, False, -max_cuts - 1, -1.0)
     best_rows: list[Json] | None = None
 
     State = tuple[list[G.Path], list[list[int]], frozenset[int]]
@@ -1583,12 +1606,15 @@ def _read_subpiece(
                     all_accepted = all(bool(r.get("chosen", False)) for r in rows)
                     ev = rows[0].get("evidence") or {}
                     score = float(ev.get("redrawn", ev.get("likeness", 0.0)))
-                    rank = (all_accepted, -depth, score)
+                    # Once tips are given back a reading may cut no stroke at all. The glyph then needs
+                    # no cut, whatever the gate makes of its components.
+                    uncut = rows[0]["method"]["grain"] != "subpiece"
+                    rank = (uncut, all_accepted, -depth, score)
                     if rank > best_rank:
                         best_rank = rank
                         best_rows = rows
-        # Stop expanding deeper once an accepted reading is found at this cut depth.
-        if best_rank[0] or not next_frontier:
+        # Stop expanding deeper once an uncut or accepted reading is found at this cut depth.
+        if best_rank[0] or best_rank[1] or not next_frontier:
             break
         # Keep the top `beam` states with the largest remaining splittable piece for the next cut.
         next_frontier.sort(key=lambda st: (-len(st[0]), -max(abs(p.area) for p in st[0])))
@@ -1643,7 +1669,7 @@ def _read_subpiece(
                 if lik < 0.50 or red < 0.55 or not _verify_subpiece_rows(glyph, rows):
                     continue
                 all_accepted = all(bool(r.get("chosen", False)) for r in rows)
-                rank = (all_accepted, -max_cuts - 1, red)
+                rank = (False, all_accepted, -max_cuts - 1, red)
                 if rank > best_rank:
                     best_rank = rank
                     best_rows = rows

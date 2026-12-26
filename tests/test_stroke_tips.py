@@ -28,7 +28,12 @@ def read(font: str, char: str, table: descriptions.Table) -> list[Json]:
 
 @pytest.mark.parametrize(
     ("font", "char", "contours"),
-    [("tw-kai@11510.1", "槬", 1), ("tw-kai@11510.1", "欔", 1), ("tw-kai@11510.1", "渾", 3)],
+    [
+        ("tw-kai@11510.1", "槬", 1),
+        ("tw-kai@11510.1", "欔", 1),
+        ("tw-kai@11510.1", "橘", 1),
+        ("tw-kai@11510.1", "渾", 3),
+    ],
 )
 def test_the_end_of_a_neighbours_bar_goes_back_to_the_neighbour(
     font: str, char: str, contours: int, table: descriptions.Table
@@ -41,6 +46,16 @@ def test_the_end_of_a_neighbours_bar_goes_back_to_the_neighbour(
     left, right = row["cuts"][0], row["cuts"][1]
     assert len(left["contours"]) == contours
     assert not set(left["contours"]) & set(right["contours"])
+
+
+def test_a_split_stroke_belongs_where_the_ink_around_it_is(table: descriptions.Table) -> None:
+    """音's long bar in 䪨 was split in two, and each part is small beside its component. The bar
+    lies under 音's other strokes, so 音 keeps all of it."""
+    row = read("noto-serif-cjk-jp@2.003", "䪨", table)[0]
+    left, right = row["cuts"][0], row["cuts"][1]
+    assert left["class"] == "u:97F3"
+    assert left["box"][2] - left["box"][0] > 400
+    assert right["box"][0] > left["box"][0] + 300
 
 
 def test_a_cut_that_swaps_strokes_is_refused(table: descriptions.Table) -> None:
