@@ -59,6 +59,12 @@ def test_a_narrow_left_form_is_right_where_it_is_like_an_example(design: str, ch
     assert left["checks"]["skeleton"]["limit"] == examples.SKELETON_LIMIT
 
 
+@pytest.mark.parametrize(("design", "char"), [("kureedo", "鱞"), ("tw-kai", "鑒")])
+def test_an_accepted_cut_comes_before_an_uncut_reading_that_is_refused(design: str, char: str) -> None:
+    reading = read(design, char)
+    assert reading["chosen"] and reading["method"]["grain"] == "subpiece"
+
+
 def test_a_neighbours_stroke_on_a_narrow_form_is_refused() -> None:
     drawings = [Drawing(face) for face in pinned_chain("tw-kai").faces]
     font = drawings[0].id
