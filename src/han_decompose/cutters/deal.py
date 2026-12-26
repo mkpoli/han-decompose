@@ -1663,6 +1663,7 @@ def _read_subpiece(
                         best_rank = rank
                         best_rows = rows
         # Stop expanding deeper once an uncut or accepted reading is found at this cut depth.
+        # A glyph that comes apart without a cut is not cut in more places to satisfy the gate.
         if best_rank[0] or best_rank[1] or not next_frontier:
             break
         # Keep the top `beam` states with the largest remaining splittable piece for the next cut.

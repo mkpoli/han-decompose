@@ -11,9 +11,10 @@ from han_decompose import geometry as G
 from han_decompose import identifiers as I
 from han_decompose.cutters import deal
 from han_decompose.gates import examples
+from han_decompose.ids import place
 from han_decompose.pieces import Drawing
 from han_decompose.resources import resource
-from han_decompose.schema import Json, place
+from han_decompose.schema import Json
 
 from .fonts import pinned_chain
 
