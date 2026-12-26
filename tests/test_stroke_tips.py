@@ -1,0 +1,58 @@
+"""Tips of a neighbour's stroke in readings cut through fused ink. A tip widens the box of a narrow
+component, which makes it more like the component drawn alone, so likeness by itself rewards it."""
+
+import pytest
+
+from han_decompose import descriptions
+from han_decompose.cutters import deal
+from han_decompose.pieces import Drawing
+from han_decompose.schema import Json
+
+from .fonts import pinned_face
+
+
+@pytest.fixture(scope="module")
+def table() -> descriptions.Table:
+    try:
+        return descriptions.table("babelstone")
+    except Exception:
+        pytest.skip("The pinned tables are not in the cache; run `han-decompose fetch`.")
+
+
+def read(font: str, char: str, table: descriptions.Table) -> list[Json]:
+    drawing = Drawing(pinned_face(font))
+    glyph, description = drawing.glyph(f"U+{ord(char):04X}"), table.first(char)
+    assert glyph is not None and description is not None
+    return deal.read(glyph, [drawing], description, description.tree(), table.glyph, allow_subpiece=True)
+
+
+@pytest.mark.parametrize(
+    ("font", "char", "contours"),
+    [("tw-kai@11510.1", "槬", 1), ("tw-kai@11510.1", "欔", 1), ("tw-kai@11510.1", "渾", 3)],
+)
+def test_the_end_of_a_neighbours_bar_goes_back_to_the_neighbour(
+    font: str, char: str, contours: int, table: descriptions.Table
+) -> None:
+    """木 in 槬 was dealt the left end of 大's bar. With it given back no stroke is cut, so the
+    reading holds the font's own contours."""
+    row = read(font, char, table)[0]
+    assert row["method"]["grain"] == "piece"
+    assert not any("outline" in cut for cut in row["cuts"])
+    left, right = row["cuts"][0], row["cuts"][1]
+    assert len(left["contours"]) == contours
+    assert not set(left["contours"]) & set(right["contours"])
+
+
+def test_a_cut_that_swaps_strokes_is_refused(table: descriptions.Table) -> None:
+    """公 in 松 was dealt the end of 木's bar while its own first stroke stayed on 木."""
+    with pytest.raises(deal.Skipped):
+        read("tw-kai@11510.1", "松", table)
+
+
+def test_a_stroke_of_the_components_own_stays(table: descriptions.Table) -> None:
+    """忄's right dot is fused with 質 in 懫 and severed from it: small and apart like a tip, but 忄
+    is short of a stroke without it and 質 is spoilt by it."""
+    row = read("kureedo-full@0.5.0", "懫", table)[0]
+    assert row["method"]["grain"] == "subpiece"
+    assert row["cuts"][0]["class"] == "u:5FC4"
+    assert len(row["cuts"][0]["outline"]) == 3
