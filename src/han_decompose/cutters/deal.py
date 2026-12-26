@@ -18,6 +18,7 @@ from typing import Literal
 
 import numpy as np
 import pathops
+from fontTools.pens.transformPen import TransformPen
 
 from .. import geometry as G
 from .. import identifiers as I
@@ -362,9 +363,47 @@ class Cutter:
                 self._custom_edges[index] = G.edges_of(piece)
         return self._custom_edges[index]
 
+    def split_mates(self, index: int) -> list[int]:
+        """The other sub-pieces of the fused piece that unit `index` was split from."""
+        if index not in self._synthetic_units or self._unit_members is None:
+            return []
+        members = self._unit_members[index]
+        return [
+            other
+            for other in sorted(self._synthetic_units)
+            if other != index and self._unit_members[other] == members
+        ]
+
+    def move_half(self, source: Node, target: Node, index: int, mate: int | None) -> None:
+        """Take unit `index` out of the half of a split surround it is in, and put it in the half
+        that holds `mate`."""
+        for node, goes in ((source, False), (target, True)):
+            halves = self._split_halves.get(id(node))
+            if halves is None:
+                continue
+            first, upper, second, lower = halves
+            groups = [[unit for unit in group if unit != index] for group in (upper, lower)]
+            if goes:
+                into = next((group for group in groups if mate in group), groups[0])
+                into.append(index)
+                into.sort()
+            if all(groups):
+                self._split_halves[id(node)] = (first, groups[0], second, groups[1])
+            else:
+                del self._split_halves[id(node)]
+
+    def pieces_held(self, group: Sequence[int]) -> int:
+        """How many of the glyph's own pieces `group` holds, whole or in part."""
+        if self._unit_members is None:
+            return len(group)
+        split = {tuple(self._unit_members[index]) for index in group if index in self._synthetic_units}
+        return len(split) + sum(index not in self._synthetic_units for index in group)
+
     def has_synthetic(self, group: Sequence[int]) -> bool:
-        """Whether `group` includes any sub-piece split from a fused contour."""
-        return any(index in self._synthetic_units for index in group)
+        """Whether `group` includes a sub-piece split from a fused contour and lacks another of the
+        same one: a group that holds them all holds the contour as the font draws it."""
+        held = set(group)
+        return any(not held.issuperset(self.split_mates(index)) for index in held & self._synthetic_units)
 
     def contours_of(self, group: Sequence[int]) -> list[int]:
         """The font contour indices owned by `group`."""
@@ -1037,6 +1076,157 @@ def redrawn(cutter: Cutter, hands: Sequence[tuple[Node, Sequence[int]]]) -> floa
     return likeness(again, glyph)
 
 
+#: A severed sub-piece is weighed as a stroke tip under this share of the rest of its component.
+TIP_SHARE = 0.35
+#: Under this share it is one wherever the component has more pieces than it has drawn alone.
+SURPLUS_TIP_SHARE = 0.12
+#: Under this share it is one even where the component has ink of its own.
+TINY_TIP_SHARE = 0.03
+#: The share of a severed end within the width of its component from which it may be a stroke of it.
+TIP_WITHIN = 0.8
+#: How much of a component's own stroke lies, at least, where the component drawn alone has ink.
+OWN_INK = 0.75
+#: How much likeness a neighbour may lose, at most, by taking back a tip of its own stroke.
+TIP_LOSS = 0.02
+
+
+def _touching(cutter: Cutter, index: int, group: Sequence[int]) -> int | None:
+    """The unit of `group` that was split from the same piece as `index` and meets it at a seam."""
+    tip = cutter.pieces[index]
+    best: tuple[float, int] | None = None
+    for other in cutter.split_mates(index):
+        if other not in group:
+            continue
+        met = 0.0
+        for dx, dy in ((2.0, 0.0), (-2.0, 0.0), (0.0, 2.0), (0.0, -2.0)):
+            moved = pathops.Path()
+            cutter.pieces[other].draw(TransformPen(moved.getPen(), (1, 0, 0, 1, dx, dy)))
+            met = max(met, abs(pathops.op(tip, moved, pathops.PathOp.INTERSECTION).area))
+        if met > G.EPS_AREA / 10 and (best is None or met > best[0]):
+            best = (met, other)
+    return None if best is None else best[1]
+
+
+def _lies_in(box: G.Box, other: G.Box, operator: str | None) -> float:
+    """The share of `box` that `other` covers, along the axis a row or a stack runs on."""
+    wide = max(0.0, min(box[2], other[2]) - max(box[0], other[0])) / max(box[2] - box[0], 1.0)
+    high = max(0.0, min(box[3], other[3]) - max(box[1], other[1])) / max(box[3] - box[1], 1.0)
+    return wide if operator in ROWS else high if operator in STACKS else wide * high
+
+
+def _is_tip(
+    cutter: Cutter,
+    node: Node,
+    group: Sequence[int],
+    index: int,
+    neighbour: Node,
+    held: Sequence[int],
+    operator: str | None,
+) -> bool:
+    """Whether unit `index`, dealt to `node` with the rest of `group`, is the tip of a stroke of the
+    neighbour that holds the units `held`, where `operator` joins the two.
+
+    Likeness of `node` itself is no guide: a tip widens the box of a narrow component (the 木 of
+    槬 with the end of 大's bar) and so makes it more like the component drawn alone. The tests are
+    whether the fused stroke lies among the neighbour's other ink, whether the component has more
+    pieces than it has alone, whether the tip lies where it has ink, and whether the neighbour,
+    whose box a tip hardly changes, is spoilt by taking it back."""
+    rest = [other for other in group if other != index]
+    drawn = _best_alone(cutter, node, group)
+    if not rest or drawn is None:
+        return False
+    # Both ends of a fused stroke may be small beside the components they were dealt to, and each
+    # looks like a tip of the other. The longer end, and in a row or stack one within the width of
+    # its component, is a tip only where the neighbour's other ink lies around the stroke.
+    mates = cutter.split_mates(index)
+    others = [other for other in held if other not in mates]
+    own, tip = cutter.extent(rest), cutter.extent([index])
+    longer = abs(cutter.pieces[index].area) > sum(abs(cutter.pieces[mate].area) for mate in mates)
+    beside = operator in ROWS or operator in STACKS
+    if others and (longer or (beside and _lies_in(tip, own, operator) > TIP_WITHIN)):
+        fused = cutter.extent([index, *mates])
+        if _lies_in(fused, cutter.extent(others), operator) < _lies_in(fused, own, operator):
+            return False
+    share = abs(cutter.pieces[index].area) / sum(abs(cutter.pieces[other].area) for other in rest)
+    if share >= TIP_SHARE:
+        return False
+    surplus = cutter.pieces_held(group) > len(drawn[0].pieces)
+    if surplus and share < SURPLUS_TIP_SHARE:
+        return True
+    without, taken = cutter.agreement(neighbour, held), cutter.agreement(neighbour, [*held, index])
+    if without is None or taken is None or taken[0] < without[0] - TIP_LOSS:
+        return False
+    if surplus or share < TINY_TIP_SHARE:
+        return True
+    shape = standing(drawn[1], drawn[0].selector)
+    if shape is None:
+        return False
+    ink = fingerprint(cutter._unit_edges(index), cutter.extent(group))
+    return float(np.minimum(ink, _dilate(shape)).sum()) < OWN_INK * float(ink.sum())
+
+
+def _stands_without(cutter: Cutter, node: Node, group: Sequence[int], index: int) -> bool:
+    """Whether `node` has a piece to spare in `group`, or is recognisable without unit `index`. One
+    with no glyph to be recognised by has passed as such in the division already."""
+    drawn = _best_alone(cutter, node, group)
+    if drawn is not None and cutter.pieces_held(group) > len(drawn[0].pieces):
+        return True
+    left = cutter.agreement(node, [other for other in group if other != index])
+    return drawn is None if left is None else left[0] >= MIN_LIKENESS
+
+
+def give_back_tips(
+    cutter: Cutter, root: Node, hands: Sequence[tuple[Node, list[int]]]
+) -> list[tuple[Node, list[int]]] | None:
+    """The hands with every tip of a neighbour's stroke given back to the neighbour, or None where
+    there is none. A tip is looked for in each component of each layer, the outermost first.
+
+    A component with pieces to spare misses nothing without the tip. Any other has to be
+    recognisable without it: 公 in 松, dealt the end of 木's bar, lacks its first stroke, which was
+    left on 木, and the cut is refused."""
+    paths = {id(node): path for path, node in walk(root)}
+    nodes = {path: node for path, node in walk(root)}
+    dealt = {paths[id(node)]: list(group) for node, group in hands}
+    changed = False
+
+    def below(path: tuple[int, ...]) -> list[int]:
+        return sorted(index for other, group in dealt.items() if other[: len(path)] == path for index in group)
+
+    for path, node in sorted(nodes.items(), key=lambda item: len(item[0])):
+        if not path or not node.text:
+            continue
+        for index in sorted(below(path), key=lambda k: abs(cutter.pieces[k].area)):
+            group = below(path)
+            mates = set(cutter.split_mates(index))
+            if not mates or mates & set(group):
+                continue
+            for other, held in list(dealt.items()):
+                if other[: len(path)] == path or _touching(cutter, index, held) is None:
+                    continue
+                # The neighbour is the widest component that holds the other side of the seam.
+                shared = next((k for k, (a, b) in enumerate(zip(path, other, strict=False)) if a != b), None)
+                if shared is None:
+                    continue
+                wide = other[: shared + 1]
+                joined = nodes[path[:shared]].operator
+                if not _is_tip(cutter, node, group, index, nodes[wide], below(wide), joined):
+                    continue
+                owner = next(leaf for leaf, units in dealt.items() if index in units)
+                if len(dealt[owner]) < 2:
+                    raise Skipped("unlike-element", f"{nodes[owner].text} holds only a neighbour's stroke tip")
+                for depth in range(len(path), len(owner) + 1):
+                    part = nodes[owner[:depth]]
+                    if part.text and not _stands_without(cutter, part, below(owner[:depth]), index):
+                        raise Skipped("unlike-element", f"{part.text} is cut through a stroke of its neighbour")
+                cutter.move_half(nodes[owner], nodes[other], index, _touching(cutter, index, held))
+                dealt[owner].remove(index)
+                held.append(index)
+                held.sort()
+                changed = True
+                break
+    return [(node, dealt[paths[id(node)]]) for node, _ in hands] if changed else None
+
+
 #: Checks of one leaf beyond the cutter's own: the node and its pieces give the check records, and
 #: the component whose reviewed cuts set the limits of those checks, or False.
 Gate = Callable[["Cutter", Node, Sequence[int]], tuple[Json, str | Literal[False]] | None]
@@ -1080,6 +1270,25 @@ def _read_with_cutter(
         hands = cutter.cut(root, list(range(len(cutter.pieces))), opener, (subject,))
     except pathops.PathOpsError as error:
         raise Skipped("does-not-tile", "the outlines of a group of pieces could not be merged") from error
+    if output_grain == "subpiece":
+        try:
+            whole_hands = give_back_tips(cutter, root, hands)
+            if whole_hands is not None:
+                hands = whole_hands
+                # The marks and margins so far are those of the division with the tips.
+                at = {id(node): path for path, node in walk(root)}
+                cutter.marks[:] = [
+                    mark[0]
+                    for path, node in walk(root)
+                    if path and node.text
+                    for group in [sorted(k for leaf, held in hands if at[id(leaf)][: len(path)] == path for k in held)]
+                    if group and (mark := cutter.agreement(node, group)) is not None
+                ]
+                cutter.margins.clear()
+        except pathops.PathOpsError as error:
+            raise Skipped("does-not-tile", "the outlines of a group of pieces could not be merged") from error
+        if not any(cutter.has_synthetic(group) for _, group in hands):
+            output_grain = "piece"
     evidence: Json = {}
     if cutter.marks:
         evidence["likeness"] = reading.number(min(cutter.marks), 4)
@@ -1351,7 +1560,7 @@ def _read_subpiece(
     if not glyph.tiles:
         raise Skipped("does-not-tile", "the pieces do not add up to the glyph the font draws")
     need = len(leaves(root))
-    best_rank: tuple[bool, int, float] = (False, -max_cuts - 1, -1.0)
+    best_rank: tuple[bool, bool, int, float] = (False, False, -max_cuts - 1, -1.0)
     best_rows: list[Json] | None = None
 
     State = tuple[list[G.Path], list[list[int]], frozenset[int]]
@@ -1441,12 +1650,15 @@ def _read_subpiece(
                     all_accepted = all(bool(r.get("chosen", False)) for r in rows)
                     ev = rows[0].get("evidence") or {}
                     score = float(ev.get("redrawn", ev.get("likeness", 0.0)))
-                    rank = (all_accepted, -depth, score)
+                    # Once tips are given back a reading may cut no stroke at all. The glyph then needs
+                    # no cut, whatever the gate makes of its components.
+                    uncut = rows[0]["method"]["grain"] != "subpiece"
+                    rank = (uncut, all_accepted, -depth, score)
                     if rank > best_rank:
                         best_rank = rank
                         best_rows = rows
-        # Stop expanding deeper once an accepted reading is found at this cut depth.
-        if best_rank[0] or not next_frontier:
+        # Stop expanding deeper once an uncut or accepted reading is found at this cut depth.
+        if best_rank[0] or best_rank[1] or not next_frontier:
             break
         # Keep the top `beam` states with the largest remaining splittable piece for the next cut.
         next_frontier.sort(key=lambda st: (-len(st[0]), -max(abs(p.area) for p in st[0])))
@@ -1501,7 +1713,7 @@ def _read_subpiece(
                 if lik < 0.50 or red < 0.55 or not _verify_subpiece_rows(glyph, rows):
                     continue
                 all_accepted = all(bool(r.get("chosen", False)) for r in rows)
-                rank = (all_accepted, -max_cuts - 1, red)
+                rank = (False, all_accepted, -max_cuts - 1, red)
                 if rank > best_rank:
                     best_rank = rank
                     best_rows = rows
