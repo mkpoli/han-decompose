@@ -90,3 +90,12 @@ def test_a_tip_given_to_a_split_surround_joins_the_half_it_touches() -> None:
     assert cutter._split_halves[id(around)] == ("亠", [3], "𧘇", [0, 4])
     cutter.move_half(around, inner, 4, 1)
     assert cutter._split_halves[id(around)] == ("亠", [3], "𧘇", [0])
+
+
+def test_a_component_without_a_glyph_to_be_recognised_by_may_give_a_tip_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    cutter = deal.Cutter.__new__(deal.Cutter)
+    monkeypatch.setattr(deal, "_best_alone", lambda *_: None)
+    monkeypatch.setattr(cutter, "agreement", lambda *_: None, raising=False)
+    assert deal._stands_without(cutter, Node("訁"), [0, 1], 1)
+    monkeypatch.setattr(cutter, "agreement", lambda *_: (0.1, "font"), raising=False)
+    assert not deal._stands_without(cutter, Node("訁"), [0, 1], 1)

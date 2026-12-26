@@ -1166,12 +1166,13 @@ def _is_tip(
 
 
 def _stands_without(cutter: Cutter, node: Node, group: Sequence[int], index: int) -> bool:
-    """Whether `node` has a piece to spare in `group`, or is recognisable without unit `index`."""
+    """Whether `node` has a piece to spare in `group`, or is recognisable without unit `index`. One
+    with no glyph to be recognised by has passed as such in the division already."""
     drawn = _best_alone(cutter, node, group)
     if drawn is not None and cutter.pieces_held(group) > len(drawn[0].pieces):
         return True
     left = cutter.agreement(node, [other for other in group if other != index])
-    return left is not None and left[0] >= MIN_LIKENESS
+    return drawn is None if left is None else left[0] >= MIN_LIKENESS
 
 
 def give_back_tips(
@@ -1275,8 +1276,14 @@ def _read_with_cutter(
             if whole_hands is not None:
                 hands = whole_hands
                 # The marks and margins so far are those of the division with the tips.
-                fits = [mark[0] for node, group in hands if (mark := cutter.agreement(node, group)) is not None]
-                cutter.marks[:] = fits
+                at = {id(node): path for path, node in walk(root)}
+                cutter.marks[:] = [
+                    mark[0]
+                    for path, node in walk(root)
+                    if path and node.text
+                    for group in [sorted(k for leaf, held in hands if at[id(leaf)][: len(path)] == path for k in held)]
+                    if group and (mark := cutter.agreement(node, group)) is not None
+                ]
                 cutter.margins.clear()
         except pathops.PathOpsError as error:
             raise Skipped("does-not-tile", "the outlines of a group of pieces could not be merged") from error
