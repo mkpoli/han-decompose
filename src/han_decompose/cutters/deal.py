@@ -1064,6 +1064,8 @@ TIP_SHARE = 0.35
 SURPLUS_TIP_SHARE = 0.12
 #: Under this share it is one even where the component has ink of its own.
 TINY_TIP_SHARE = 0.03
+#: The share of a severed end within the width of its component from which it may be a stroke of it.
+TIP_WITHIN = 0.8
 #: How much of a component's own stroke lies, at least, where the component drawn alone has ink.
 OWN_INK = 0.75
 #: How much likeness a neighbour may lose, at most, by taking back a tip of its own stroke.
@@ -1116,11 +1118,16 @@ def _is_tip(
     if not rest or drawn is None:
         return False
     # Both ends of a fused stroke may be small beside the components they were dealt to, and each
-    # looks like a tip of the other: the stroke is the one's whose other ink lies around it.
-    fused = cutter.extent([index, *cutter.split_mates(index)])
-    others = [other for other in held if other not in cutter.split_mates(index)]
-    if others and _lies_in(fused, cutter.extent(others), operator) < _lies_in(fused, cutter.extent(rest), operator):
-        return False
+    # looks like a tip of the other. The longer end, and one within the width of its component, is
+    # a tip only where the neighbour's other ink lies around the stroke.
+    mates = cutter.split_mates(index)
+    others = [other for other in held if other not in mates]
+    own, tip = cutter.extent(rest), cutter.extent([index])
+    longer = abs(cutter.pieces[index].area) > sum(abs(cutter.pieces[mate].area) for mate in mates)
+    if others and (longer or _lies_in(tip, own, operator) > TIP_WITHIN):
+        fused = cutter.extent([index, *mates])
+        if _lies_in(fused, cutter.extent(others), operator) < _lies_in(fused, own, operator):
+            return False
     share = abs(cutter.pieces[index].area) / sum(abs(cutter.pieces[other].area) for other in rest)
     if share >= TIP_SHARE:
         return False

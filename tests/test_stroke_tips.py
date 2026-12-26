@@ -32,6 +32,7 @@ def read(font: str, char: str, table: descriptions.Table) -> list[Json]:
         ("tw-kai@11510.1", "槬", 1),
         ("tw-kai@11510.1", "欔", 1),
         ("tw-kai@11510.1", "橘", 1),
+        ("tw-kai@11510.1", "椡", 1),
         ("tw-kai@11510.1", "渾", 3),
     ],
 )
