@@ -1654,10 +1654,11 @@ def _read_subpiece(
                     all_accepted = all(bool(r.get("chosen", False)) for r in rows)
                     ev = rows[0].get("evidence") or {}
                     score = float(ev.get("redrawn", ev.get("likeness", 0.0)))
-                    # Once tips are given back a reading may cut no stroke at all. The glyph then needs
-                    # no cut, whatever the gate makes of its components.
+                    # Once tips are given back a reading may cut no stroke at all. Of two the gate
+                    # accepts, that one is right. One the gate refuses may have given a stroke
+                    # to the wrong side, and a cut the gate accepts comes before it.
                     uncut = rows[0]["method"]["grain"] != "subpiece"
-                    rank = (uncut, all_accepted, -depth, score)
+                    rank = (all_accepted, uncut, -depth, score)
                     if rank > best_rank:
                         best_rank = rank
                         best_rows = rows
@@ -1717,7 +1718,7 @@ def _read_subpiece(
                 if lik < 0.50 or red < 0.55 or not _verify_subpiece_rows(glyph, rows):
                     continue
                 all_accepted = all(bool(r.get("chosen", False)) for r in rows)
-                rank = (False, all_accepted, -max_cuts - 1, red)
+                rank = (all_accepted, False, -max_cuts - 1, red)
                 if rank > best_rank:
                     best_rank = rank
                     best_rows = rows
