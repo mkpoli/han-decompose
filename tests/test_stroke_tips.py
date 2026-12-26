@@ -5,6 +5,7 @@ import pytest
 
 from han_decompose import descriptions
 from han_decompose.cutters import deal
+from han_decompose.ids import Node
 from han_decompose.pieces import Drawing
 from han_decompose.schema import Json
 
@@ -72,3 +73,20 @@ def test_a_stroke_of_the_components_own_stays(table: descriptions.Table) -> None
     assert row["method"]["grain"] == "subpiece"
     assert row["cuts"][0]["class"] == "u:5FC4"
     assert len(row["cuts"][0]["outline"]) == 3
+
+
+def test_the_evidence_is_that_of_the_repaired_reading(table: descriptions.Table) -> None:
+    """The margin and the fits of the division that held the tip say nothing of the cuts returned."""
+    row = read("tw-kai@11510.1", "槬", table)[0]
+    assert "margin" not in row["evidence"]
+    assert row["evidence"]["likeness"] == min(cut["evidence"]["fit"] for cut in row["cuts"])
+
+
+def test_a_tip_given_to_a_split_surround_joins_the_half_it_touches() -> None:
+    cutter = deal.Cutter.__new__(deal.Cutter)
+    around, inner = Node("衣"), Node("里")
+    cutter._split_halves = {id(around): ("亠", [3], "𧘇", [0])}
+    cutter.move_half(inner, around, 4, 0)
+    assert cutter._split_halves[id(around)] == ("亠", [3], "𧘇", [0, 4])
+    cutter.move_half(around, inner, 4, 1)
+    assert cutter._split_halves[id(around)] == ("亠", [3], "𧘇", [0])

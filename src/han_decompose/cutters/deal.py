@@ -374,6 +374,24 @@ class Cutter:
             if other != index and self._unit_members[other] == members
         ]
 
+    def move_half(self, source: Node, target: Node, index: int, mate: int | None) -> None:
+        """Take unit `index` out of the half of a split surround it is in, and put it in the half
+        that holds `mate`."""
+        for node, goes in ((source, False), (target, True)):
+            halves = self._split_halves.get(id(node))
+            if halves is None:
+                continue
+            first, upper, second, lower = halves
+            groups = [[unit for unit in group if unit != index] for group in (upper, lower)]
+            if goes:
+                into = next((group for group in groups if mate in group), groups[0])
+                into.append(index)
+                into.sort()
+            if all(groups):
+                self._split_halves[id(node)] = (first, groups[0], second, groups[1])
+            else:
+                del self._split_halves[id(node)]
+
     def pieces_held(self, group: Sequence[int]) -> int:
         """How many of the glyph's own pieces `group` holds, whole or in part."""
         if self._unit_members is None:
@@ -1118,13 +1136,14 @@ def _is_tip(
     if not rest or drawn is None:
         return False
     # Both ends of a fused stroke may be small beside the components they were dealt to, and each
-    # looks like a tip of the other. The longer end, and one within the width of its component, is
-    # a tip only where the neighbour's other ink lies around the stroke.
+    # looks like a tip of the other. The longer end, and in a row or stack one within the width of
+    # its component, is a tip only where the neighbour's other ink lies around the stroke.
     mates = cutter.split_mates(index)
     others = [other for other in held if other not in mates]
     own, tip = cutter.extent(rest), cutter.extent([index])
     longer = abs(cutter.pieces[index].area) > sum(abs(cutter.pieces[mate].area) for mate in mates)
-    if others and (longer or _lies_in(tip, own, operator) > TIP_WITHIN):
+    beside = operator in ROWS or operator in STACKS
+    if others and (longer or (beside and _lies_in(tip, own, operator) > TIP_WITHIN)):
         fused = cutter.extent([index, *mates])
         if _lies_in(fused, cutter.extent(others), operator) < _lies_in(fused, own, operator):
             return False
@@ -1144,6 +1163,15 @@ def _is_tip(
         return False
     ink = fingerprint(cutter._unit_edges(index), cutter.extent(group))
     return float(np.minimum(ink, _dilate(shape)).sum()) < OWN_INK * float(ink.sum())
+
+
+def _stands_without(cutter: Cutter, node: Node, group: Sequence[int], index: int) -> bool:
+    """Whether `node` has a piece to spare in `group`, or is recognisable without unit `index`."""
+    drawn = _best_alone(cutter, node, group)
+    if drawn is not None and cutter.pieces_held(group) > len(drawn[0].pieces):
+        return True
+    left = cutter.agreement(node, [other for other in group if other != index])
+    return left is not None and left[0] >= MIN_LIKENESS
 
 
 def give_back_tips(
@@ -1182,14 +1210,14 @@ def give_back_tips(
                 joined = nodes[path[:shared]].operator
                 if not _is_tip(cutter, node, group, index, nodes[wide], below(wide), joined):
                     continue
-                drawn = _best_alone(cutter, node, group)
-                if drawn is None or cutter.pieces_held(group) <= len(drawn[0].pieces):
-                    left = cutter.agreement(node, [k for k in group if k != index])
-                    if left is None or left[0] < MIN_LIKENESS:
-                        raise Skipped("unlike-element", f"{node.text} is cut through a stroke of its neighbour")
                 owner = next(leaf for leaf, units in dealt.items() if index in units)
                 if len(dealt[owner]) < 2:
                     raise Skipped("unlike-element", f"{nodes[owner].text} holds only a neighbour's stroke tip")
+                for depth in range(len(path), len(owner) + 1):
+                    part = nodes[owner[:depth]]
+                    if part.text and not _stands_without(cutter, part, below(owner[:depth]), index):
+                        raise Skipped("unlike-element", f"{part.text} is cut through a stroke of its neighbour")
+                cutter.move_half(nodes[owner], nodes[other], index, _touching(cutter, index, held))
                 dealt[owner].remove(index)
                 held.append(index)
                 held.sort()
@@ -1246,8 +1274,10 @@ def _read_with_cutter(
             whole_hands = give_back_tips(cutter, root, hands)
             if whole_hands is not None:
                 hands = whole_hands
+                # The marks and margins so far are those of the division with the tips.
                 fits = [mark[0] for node, group in hands if (mark := cutter.agreement(node, group)) is not None]
-                cutter.marks.extend(fits)
+                cutter.marks[:] = fits
+                cutter.margins.clear()
         except pathops.PathOpsError as error:
             raise Skipped("does-not-tile", "the outlines of a group of pieces could not be merged") from error
         if not any(cutter.has_synthetic(group) for _, group in hands):
