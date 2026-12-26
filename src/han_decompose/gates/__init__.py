@@ -68,7 +68,7 @@ def reviewed(drawings: Sequence[Drawing], font: str, component: str, place: str)
         home = next((drawing for drawing in drawings if drawing.id == example.font), None)
         if home is None:
             continue
-        key = ("example", example.glyph, component, place)
+        key = ("example", example)
         if key not in home.kept:
             ink = examples.ink(example, drawings)
             home.kept[key] = None if ink is None else _prepared(example.glyph, ink)
