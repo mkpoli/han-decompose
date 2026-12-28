@@ -649,7 +649,7 @@ def run_benchmark_static_pig(font_dir: Path) -> tuple[list[dict[str, Any]], list
         ("Zhuque Fangsong", font_dir / "ZhuqueFangsong-v0.212-Regular.ttf"),
         ("TW-Kai (Regular)", font_dir / "TW-Kai.ttf"),
         ("KureedoFull (WenKai)", font_dir / "KureedoFull-Regular.ttf"),
-        ("Nôm Na Tống (Woodblock)", font_dir / "NomNaTong-Regular-5.20.ttf"),
+        ("Nôm Na Tống (Woodblock)", font_dir / "NomNaTong-Regular-5.21.ttf"),
         ("Plangothic P1", font_dir / "PlangothicP1-Regular.ttf"),
     ]
 
