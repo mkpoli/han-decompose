@@ -84,11 +84,11 @@ from them by `han-decompose citations`.
 - Reserved Font Names: WenJin Mincho, 文津宋体, 文津宋體, 文津明朝, 문진(文津) 명조
 - Design: `wenjin-mincho`, grain piece; chain `wenjin-mincho` (3 of 3).
 
-### `nom-na-tong@5.20`
+### `nom-na-tong@5.21`
 
-- Font: Nom Na Tong 5.20, name-table version `Version 5.200;hotconv 1.1.0;makeotfexe 2.6.0`, 1000 units per em.
-- File: <https://github.com/nomfoundation/font/releases/download/v5.20/NomNaTong-Regular.ttf>
-- SHA-256: `67a1a68a85566275bbbf72b3501714bbe24628e74f1762ea812a5bd3a8d606e1`
+- Font: Nom Na Tong 5.21, name-table version `Version 5.210;hotconv 1.1.0;makeotfexe 2.6.0`, 1000 units per em.
+- File: <https://github.com/nomfoundation/font/releases/download/v5.21/NomNaTong-Regular.ttf>
+- SHA-256: `8fbc5dea2750b49abbb40b68b83fc53c8050048feec09547e2dfffaa34c7606e`
 - Licence: MIT, stated in the font's name table, record 13 (licence description).
 - Copyright: © 2011–2026 The Vietnamese Nom Preservation Foundation — Nom Na Group. All rights reserved.
 - Design: `nom-na-tong`, grain piece; chain `nom-na-tong` (1 of 1).

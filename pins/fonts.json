@@ -171,13 +171,13 @@
       "grain": "piece"
     },
     {
-      "id": "nom-na-tong@5.20",
+      "id": "nom-na-tong@5.21",
       "name": "Nom Na Tong",
-      "version": "5.20",
-      "nameVersion": "Version 5.200;hotconv 1.1.0;makeotfexe 2.6.0",
-      "file": "NomNaTong-Regular-5.20.ttf",
-      "url": "https://github.com/nomfoundation/font/releases/download/v5.20/NomNaTong-Regular.ttf",
-      "sha256": "67a1a68a85566275bbbf72b3501714bbe24628e74f1762ea812a5bd3a8d606e1",
+      "version": "5.21",
+      "nameVersion": "Version 5.210;hotconv 1.1.0;makeotfexe 2.6.0",
+      "file": "NomNaTong-Regular-5.21.ttf",
+      "url": "https://github.com/nomfoundation/font/releases/download/v5.21/NomNaTong-Regular.ttf",
+      "sha256": "8fbc5dea2750b49abbb40b68b83fc53c8050048feec09547e2dfffaa34c7606e",
       "upem": 1000,
       "licence": "MIT",
       "licenceEvidence": "the font's name table, record 13 (licence description)",
@@ -439,12 +439,12 @@
       "name": "Nom Na Tong",
       "style": "serif",
       "chain": [
-        "nom-na-tong@5.20"
+        "nom-na-tong@5.21"
       ],
       "members": [
         {
-          "font": "nom-na-tong@5.20",
-          "evidence": "Pinned. Woodblock-style Song reference font for Han-Nom encoding by the Vietnamese Nom Preservation Foundation (<https://github.com/nomfoundation/font>, release v5.20)."
+          "font": "nom-na-tong@5.21",
+          "evidence": "Pinned. Woodblock-style Song reference font for Han-Nom encoding by the Vietnamese Nom Preservation Foundation (<https://github.com/nomfoundation/font>, release v5.21)."
         }
       ]
     },
