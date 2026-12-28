@@ -198,7 +198,7 @@ def main() -> None:
         ("Jigmo", "serif", ["JP"], TTFont(FONTS_DIR / "Jigmo-20250912-Jigmo.ttf")),
         ("TW-Kai", "regular", ["TC"], TTFont(FONTS_DIR / "TW-Kai-11510.1.ttf")),
         ("Zhuque Fangsong", "fangsong", ["SC"], TTFont(FONTS_DIR / "ZhuqueFangsong-v0.212-Regular.ttf")),
-        ("Nom Na Tong", "woodblock", ["VN"], TTFont(FONTS_DIR / "NomNaTong-Regular-5.20.ttf")),
+        ("Nom Na Tong", "woodblock", ["VN"], TTFont(FONTS_DIR / "NomNaTong-Regular-5.21.ttf")),
         ("Kureedo", "pen-writing", ["JP"], TTFont(FONTS_DIR / "KureedoFull-Regular-0.5.0.ttf")),
     ]
 
