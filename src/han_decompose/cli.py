@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 import typer
 
-from . import __version__, aj1, descriptions, numbered, pins, tsv
+from . import __version__, aj1, descriptions, numbered, pins, stroke_search, tsv
 from . import glyphwiki as wiki
 from . import identifiers as I
 from . import outlines as outline_files
@@ -22,6 +22,7 @@ from .schema import Json
 from .sealie import cluster as sealie_cluster
 from .sealie import cutter as sealie_cutter
 from .store import Store
+from .stroke_page import page, path_of
 
 #: The designs glyphs are read in when none is named: Source Han Sans, then Plangothic where it lacks one.
 DESIGNS = ["source-han-sans", "plangothic"]
@@ -323,6 +324,80 @@ def outlines(
     if failures:
         typer.echo(f"unreadable glyphs\t{len(failures)}", err=True)
         raise typer.Exit(1)
+
+
+@app.command("find-strokes")
+def find_strokes(
+    style: Annotated[str, typer.Argument(help=f"The style to search: {', '.join(stroke_search.STYLES)}.")],
+    kind: Annotated[str, typer.Argument(help=f"The stroke: {' '.join(stroke_search.KINDS)}.")],
+    width: Annotated[float | None, typer.Option(help="Its width, in units of the em's 1000.")] = None,
+    height: Annotated[float | None, typer.Option(help="Its height, in units.")] = None,
+    thickness: Annotated[float | None, typer.Option(help="How thick it is, in units.")] = None,
+    slope: Annotated[
+        float | None, typer.Option(help="Its slope in degrees, counter-clockwise from level.")
+    ] = None,
+    limit: Annotated[int, typer.Option("--limit", "-n", min=1, help="How many to list.")] = 10,
+    touching: Annotated[bool, typer.Option("--touching", help="Also list strokes that touch other ink.")] = False,
+    font: Annotated[
+        str | None, typer.Option(help="Another font of the style's design, as tw-kai-ext-b@11510.2.")
+    ] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Print JSON, with each stroke's outline.")] = False,
+    html: Annotated[Path | None, typer.Option("--html", help="Also write a page with a picture of each.")] = None,
+    workers: Annotated[int, typer.Option(help="How many processes measure a font on its first search.")] = 4,
+    cache: Annotated[Path | None, typer.Option(help="The cache folder the pinned fonts are in.")] = None,
+) -> None:
+    """List the real strokes of one font nearest a wanted size, nearest first. Only strokes drawn as
+    contours of their own and clear of all other ink are listed, unless --touching is given. The
+    first search of a font measures all of it, which takes minutes; later ones take a second."""
+    import json
+
+    wish = {"width": width, "height": height, "thickness": thickness, "slope": slope}
+    try:
+        name = stroke_search.font_of(style, font)
+        if not stroke_search.index_path(name, cache).exists():
+            typer.echo(f"Measuring every stroke of {name}, once.", err=True)
+        hits = stroke_search.find(
+            style, kind, **wish, limit=limit, touching=touching, font=font, workers=workers, cache=cache
+        )
+        if html is not None:
+            face = Face.pinned(name, cache)
+            try:
+                asked = " ".join(f"{key} {value:g}" for key, value in wish.items() if value is not None)
+                html.parent.mkdir(parents=True, exist_ok=True)
+                html.write_text(page(f"{kind} {asked}", hits, wish, face), encoding="utf-8")
+            finally:
+                face.close()
+    except BrokenProcessPool as error:
+        typer.echo("A process could not start: run `han-decompose fetch` and check the cache.", err=True)
+        raise typer.Exit(1) from error
+    except (pins.PinError, KeyError, ValueError, OSError) as error:
+        typer.echo(str(error.args[0]) if isinstance(error, KeyError) else str(error), err=True)
+        raise typer.Exit(1) from error
+    rows = [
+        {
+            "character": hit.stroke.character,
+            "selector": hit.stroke.selector,
+            "contour": hit.stroke.contour,
+            "width": hit.stroke.width,
+            "height": hit.stroke.height,
+            "thickness": hit.stroke.thickness,
+            "slope": hit.stroke.slope,
+            "gap": hit.stroke.gap,
+            "touches": hit.stroke.touches,
+            "distance": hit.distance,
+        }
+        for hit in hits
+    ]
+    if as_json:
+        for row, hit in zip(rows, hits, strict=True):
+            row |= {"box": hit.stroke.box, "outline": hit.outline, "path": path_of(hit.outline)}
+        typer.echo(json.dumps({"font": name, "kind": kind, "wish": wish, "strokes": rows}, ensure_ascii=False))
+        return
+    columns = "character selector contour width height thickness slope gap touches distance".split()
+    typer.echo("\t".join(columns))
+    for row in rows:
+        row["touches"] = "yes" if row["touches"] else "no"
+        typer.echo("\t".join(str(row[column]) for column in columns))
 
 
 @app.command()
