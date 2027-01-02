@@ -9,6 +9,7 @@ the build.
 import hashlib
 import json
 import os
+import threading
 import zipfile
 from collections.abc import Callable, Iterator
 from functools import cache
@@ -109,7 +110,7 @@ def _inside(folder: Path, name: str) -> Path:
 def _write(path: Path, data: bytes) -> None:
     """Write a file whole: a reader sees the old state or the new, never part of it."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(f".{path.name}.{os.getpid()}.part")
+    partial = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.part")
     try:
         partial.write_bytes(data)
         partial.replace(path)

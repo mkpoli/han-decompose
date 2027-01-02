@@ -20,6 +20,12 @@ from.
 
 [docs/release.md](docs/release.md) says how a data release is cut, built, checked and packed.
 
+## Finding strokes
+
+`uv run han-decompose find-strokes regular 一 --width 626 --height 101` lists the strokes of one
+font nearest a size, each drawn free of other ink. [docs/stroke-search.md](docs/stroke-search.md)
+gives the options and how a stroke is measured.
+
 ## Licences
 
 Code is under the MIT licence (`LICENSE`).
