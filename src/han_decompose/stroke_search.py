@@ -210,6 +210,18 @@ def _sections(ring: Array) -> tuple[float, float, Array, Array, bool, Array] | N
     return math.degrees(angle), length, np.array(lower), np.array(upper), curls, np.column_stack([u, v])
 
 
+def _stub(outward: Array) -> bool:
+    """Whether ink stands out from a level or upright stroke short of its end: a section much wider than the body
+    and beyond it a run as wide as the body. The sections run from the middle outward, their widths
+    in units of the stroke's thickness. The pressed head of a brush stroke and the triangle of a
+    serif narrow to the end without such a run."""
+    wide = np.flatnonzero(outward > 1.6)
+    if not len(wide):
+        return False
+    plain = (outward[wide[0] :] > 0.8) & (outward[wide[0] :] < 1.2)
+    return bool((np.convolve(plain, np.ones(4)) == 4).any())
+
+
 def measure(ring: Array) -> Measure | None:
     """A closed outline read as one plain stroke, or None where it is not one: it branches, turns,
     or is as broad as it is long."""
@@ -242,6 +254,8 @@ def measure(ring: Array) -> Measure | None:
         float(across[(STATIONS > 0.12) & (STATIONS < 0.35)].mean()),
         float(across[(STATIONS > 0.65) & (STATIONS < 0.88)].mean()),
     )
+    half = len(STATIONS) // 2
+    low, high = across[:half][::-1] / thickness, across[half:] / thickness
     kind = None
     if length < SPECK_LENGTH or thickness < SPECK_THICKNESS:
         return None
@@ -253,7 +267,7 @@ def measure(ring: Array) -> Measure | None:
         # Ink across the left end, or the full height of the right one, is another stroke: the
         # triangle of a serif has come down by then.
         crossed = float(max(across[STATIONS < 0.15].max(), across[-1])) > 2.6 * thickness
-        kind = None if crossed or hook > 1.6 * thickness else "一"
+        kind = None if crossed or hook > 1.6 * thickness or _stub(low) or _stub(high) else "一"
     elif abs(slope) >= 78 and (aspect >= 3 or length >= 220) and even:
         # Station 0 is the foot where the axis points up, and the head where it points down; the
         # left is above the axis in the first case and below it in the second.
@@ -263,12 +277,27 @@ def measure(ring: Array) -> Measure | None:
         head = STATIONS > 0.72 if angle > 0 else STATIONS < 0.28
         if float(right[foot].max()) > 1.6 * thickness or float(across[head].max()) > 2.6 * thickness:
             return None
+        # The long arm of a corner (冂) pulls the axis over, and no section shows its full reach.
+        rise = math.tan(math.radians(lean))
+        reach = (outline[:, 1] - first[1] - (outline[:, 0] - first[0]) * rise) * (-1 if angle > 0 else 1)
+        if float(reach.max()) > 2.2 * thickness or _stub(high if angle > 0 else low):
+            return None
         if float(left[foot].max()) <= 1.25 * thickness:
             # A short one that leans is a dot, as at the left of 忄 or in 灬.
             kind = "丶" if length < 340 and abs(slope) < 86 else "丨"
+            if _stub(low if angle > 0 else high):
+                return None
         else:
-            # A hook turns off an upright; a falling stroke leans all the way down.
-            kind = "亅" if abs(slope) >= 86 else "丿" if slope > 0 else None
+            # A section through a hook spans the upright and the hook; a falling stroke, as the left
+            # leg of 月, is nowhere much wider than its body. The last section is left out, since it
+            # takes in all the ink beyond it. A hook on a bowed body is the ㇁ of 犭.
+            inward = across[foot][1:] if angle > 0 else across[foot][:-1]
+            hooked = curls or float(inward.max()) > 1.7 * thickness
+            falls = slope > 0 or slope < -86
+            if abs(slope) >= 86 and hooked:
+                kind = "亅" if abs(bow) <= 0.03 else None
+            else:
+                kind = "丿" if falls else None
     elif aspect < 1.5 or -12 < slope < 8 or float(across.max()) > 3 * thickness:
         return None
     elif abs(slope) >= 78:

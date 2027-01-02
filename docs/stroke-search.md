@@ -75,14 +75,15 @@ The kind is read from the outline alone: its direction, its taper and its bow.
 | ㇏ | Falling to the right, 260 units or longer |
 | 丶 | Falling to the right and shorter or fuller than ㇏, or a short steep dot as at the left of 忄 or in 灬 |
 
-Strokes that turn (㇕, ㇄, ㇂) are not listed. In `sans`, where strokes do not taper, a straight 丿 and
-a ㇀ look alike and may be listed as either. The long dot of 不 in a regular style can be read as ㇏,
-and a short falling stroke as 丿 where the eye sees a dot: when a search finds little, try the
-other kind.
+Strokes that turn (㇕, ㇄, ㇂, ㇁) are not listed. In `sans`, where strokes do not taper, a straight 丿
+and a ㇀ look alike and may be listed as either. Of the slanting kinds, one with a short stub joined
+to it, or a shallow bend as in 巛, can still be listed. The long dot of 不 in a regular style can be
+read as ㇏, and a short falling stroke as 丿 where the eye sees a dot: when a search finds little,
+try the other kind.
 
 ## The index
 
 The first search of a font measures all of it, which takes minutes, and writes
-`<cache>/strokes/<version>/<font>.tsv.gz`, 1 to 6 MB. Building it again gives the same bytes. It
+`<cache>/strokes/<version>/<font>.tsv.gz`, 0.3 to 6 MB. Building it again gives the same bytes. It
 holds measurements only; outlines are read from the font. A change to the measurements raises
 `VERSION` in `src/han_decompose/stroke_search.py`, and old indexes can then be removed.
