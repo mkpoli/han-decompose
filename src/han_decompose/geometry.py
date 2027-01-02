@@ -8,6 +8,7 @@ gives the same number on every run.
 from collections.abc import Sequence
 from typing import Any
 
+import han_decompose_kernels as kernels
 import numpy as np
 import numpy.typing as npt
 import pathops
@@ -326,33 +327,4 @@ def coverage(edges: Array, box: Box, side: int, sub: int, *, winding: bool = Fal
     `sub` × `sub` points per cell, rows from the box's lower edge. Uses even-odd fill by default,
     or nonzero winding when `winding=True` so overlapping strokes stay filled and opposite-winding
     counters stay open."""
-    minx, miny, maxx, maxy = box
-    width, height = max(maxx - minx, 1e-6), max(maxy - miny, 1e-6)
-    fine = side * sub
-    ys = miny + height * (np.arange(fine) + 0.5) / fine
-    xs = minx + width * (np.arange(fine) + 0.5) / fine
-    grid = np.zeros((fine, fine), dtype=np.float64)
-    if len(edges):
-        x0, y0, x1, y1 = edges[:, 0], edges[:, 1], edges[:, 2], edges[:, 3]
-        dy = y1 - y0
-        non_horiz = dy != 0.0
-        x0, y0, x1, y1 = x0[non_horiz], y0[non_horiz], x1[non_horiz], y1[non_horiz]
-        slope = (x1 - x0) / dy[non_horiz]
-        if winding:
-            dirs_all = np.where(y1 > y0, 1, -1)
-        for row in range(fine):
-            y = ys[row]
-            hit = (y0 > y) != (y1 > y)
-            if not hit.any():
-                continue
-            xs_hit = x0[hit] + slope[hit] * (y - y0[hit])
-            if not winding:
-                crossings = np.sort(xs_hit)
-                grid[row] = np.searchsorted(crossings, xs, side="left") % 2
-            else:
-                order = np.argsort(xs_hit)
-                crossings = xs_hit[order]
-                dirs = dirs_all[hit][order]
-                prefix = np.concatenate(([0], np.cumsum(dirs)))
-                grid[row] = (prefix[np.searchsorted(crossings, xs, side="left")] != 0).astype(np.float64)
-    return grid.reshape(side, sub, side, sub).sum(axis=(1, 3)) / (sub * sub)
+    return kernels.coverage(edges, box, side, sub, winding)
